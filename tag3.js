@@ -9,10 +9,22 @@ function openSnaps(obj,r,step){ if(document.querySelector('.snapmodal')) return;
     d.querySelectorAll('[data-sv]').forEach(function(b){ b.onclick=function(){ cur=+b.dataset.sv; draw(); }; });
     d.querySelector('#bSnapX').onclick=function(){ d.remove(); }; }
   draw(); document.body.appendChild(d); d.onclick=function(e){ if(e.target===d) d.remove(); }; }
+
+/* 순환 신호: 내 문제의 단서가 다른 친구 화면에 있을 때 (누구인지는 말하지 않음) */
+function needClue(obj,r){ var t=TEAM; if(!t||t.solo) return null; return CLUES.filter(function(c){ if(c.round!==r||c.target!==obj) return false; var host=clueHost(t,c); if(!host||host===obj) return false; return clueActive(t,c); })[0]||null; }
+function openSignal(c){ if(document.querySelector('.sigmodal')) return; var d=document.createElement('div'); d.className='modal sigmodal';
+  d.innerHTML='<div class="lbl box pad center"><div class="sigring"><span>♻️</span></div><h2 style="margin-top:6px">순환 신호가 왔어!</h2>'
+   +'<p class="mt" style="line-height:1.75">자원은 <b>혼자서는 돌지 않아.</b><br>이 문제를 풀 <b class="ju">단서 조각</b>이 지금<br><b>모둠 친구의 화면</b> 어딘가를 돌고 있어.</p>'
+   +'<div class="sigpiece">🧩 찾아야 할 조각 · <b>'+esc(c.title)+'</b></div>'
+   +'<p class="mt" style="line-height:1.7">🔄 친구들에게 물어봐<br><b class="ju" style="font-size:19px">"네 화면에 단서 도착했어?"</b></p>'
+   +'<p class="muted mt" style="font-size:13px;line-height:1.6">단서를 가진 친구 화면에는 노란 📎 알림이 떠 있어.<br>태블릿은 넘기지 말고, 읽어 주거나 보여 주기!</p>'
+   +'<button class="wide mt" id="bSigX">알겠어, 물어볼게!</button></div>';
+  document.body.appendChild(d); try{ SFX.clue(); }catch(e){} d.querySelector('#bSigX').onclick=function(){ d.remove(); }; d.onclick=function(e){ if(e.target===d) d.remove(); }; }
 function sceneHtml(obj,r,step){ var sc=SCN[obj][r], st=sc.steps[step], key=obj+'|'+r+'|'+step;
   var ctx={team:TEAM, L:(LOCAL.pz[key]=LOCAL.pz[key]||{})};
   return '<div class="lbl scene pop" id="scene"><div class="head"><div><div class="addr">'+sc.addr+'</div><h3>'+sc.place+'</h3></div><span class="stp">'+(step+1)+' / '+sc.steps.length+'</span></div>'
    +'<div class="body"><div class="say"><div class="av">'+OBJ[obj].av+'</div><div class="tx marker" id="btx"></div></div>'
+   +(function(){ var c=needClue(obj,r); return c&&c.need===st.id?'<button class="cyclesig'+((LOCAL.sigSeen||{})[key]?'':' glow')+'" id="bSig"><span class="spin">♻️</span><span><b>순환 신호 도착!</b><small>이 문제의 단서 조각은 혼자 있지 않아 · 눌러 봐</small></span></button>':''; })()
    +(st.q?'<div class="q">'+st.q+'</div>':'')+(st.pre||'')+'<div id="puz">'+PZ[st.type].html(st,ctx)+'</div><div class="fb" id="fb"></div>'
    +'<div class="hintbox" id="hintbox"></div><div class="foot">'+(prevSnaps(obj,r,step).length?'<button class="alt small" id="bPrev">📜 앞 문제 다시 보기</button>':'')+'<button class="alt small" id="bHint">💡 '+OBJ[obj].buddy+'에게 힌트 (−5)</button></div><div id="memlist">'+memListHtml()+'</div></div></div>'; }
 function bindStep(obj,r,step){ var sc=SCN[obj][r], st=sc.steps[step], key=obj+'|'+r+'|'+step, lock=false;
@@ -28,6 +40,7 @@ function bindStep(obj,r,step){ var sc=SCN[obj][r], st=sc.steps[step], key=obj+'|
     askBox({title:'💡 힌트를 볼까요?', msg:OBJ[obj].buddy+'에게 물어보면 알려 줘.<br>대신 <b>'+OBJ[obj].gauge+' −5</b>', ok:'힌트 보기', cb:function(){ LOCAL.hinted[key]=true; if(LOCAL.sw) LOCAL.sw.h++; hurt(obj,5,'hint'); showHint(true); SFX.hint(); }}); };
   if(st.type==='info'||!st.hint) $('bHint').style.visibility='hidden';
   if($('bPrev')) $('bPrev').onclick=function(){ openSnaps(obj,r,step); };
+  if($('bSig')) $('bSig').onclick=function(){ var c=needClue(obj,r); LOCAL.sigSeen=LOCAL.sigSeen||{}; LOCAL.sigSeen[key]=true; $('bSig').classList.remove('glow'); if(c) openSignal(c); };
   var api={
     locked:function(){ return lock; },
     ok:function(msg,extra){ if(lock) return; lock=true; if(st.type==='word'||st.type==='num') SFX.unlock(); else sOk(); later(450,SFX.stamp); fb(true,msg||'좋아!'); var s=document.createElement('div'); s.className='stamp green in'; s.style.cssText='right:14px;top:58px;font-size:22px'; s.textContent='통과'; $('scene').appendChild(s); setTimeout(function(){ snapStep(obj,r,step); advance(obj,r,step,extra); }, msg?1900:700); },
