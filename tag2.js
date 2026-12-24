@@ -1,7 +1,3 @@
-/* 냉장고 슬라이딩 */
-function slideInit(){ return [
-  {id:'apple',l:'🍎 나',r:1,c:0,n:2,d:'h',bg:'#ffcfd2',me:1},{id:'milk',l:'🥛',r:0,c:2,n:2,d:'v',bg:'#fff3b0'},{id:'kimchi',l:'🫙',r:1,c:3,n:2,d:'v',bg:'#d7e3ff'},
-  {id:'banchan',l:'🍱 반찬통',r:0,c:3,n:2,d:'h',bg:'#cdeccf'},{id:'ketchup',l:'🥫 케첩',r:2,c:0,n:2,d:'h',bg:'#fde2c4'},{id:'butter',l:'🧈 버터',r:3,c:1,n:2,d:'h',bg:'#e8dcff'}]; }
 PZ.slide = { html:function(){ return '<div class="fridge" id="fr"><span class="door">문 →</span></div><div class="arrows" id="arw"></div><div class="center muted" style="font-size:13px" id="mvs">칸을 눌러 고르세요</div>'; },
   bind:function(st,c,api){ var B=c.L.slide=c.L.slide||slideInit(), sel=null, moves=0, CW=56, P=5;
     function occ(skip){ var o={}; B.forEach(function(b){ if(b===skip) return; for(var k=0;k<b.n;k++){ var r=b.r+(b.d==='v'?k:0), cc=b.c+(b.d==='h'?k:0); o[r+','+cc]=1; } }); return o; }
