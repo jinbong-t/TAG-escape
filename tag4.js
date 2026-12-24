@@ -1,0 +1,120 @@
+/* ---------- 교사 대시보드: 탭 · 전체 반 · 개인별 평가 기록 ---------- */
+function dashTabs(cls){ var tb=LOCAL.dashTab||'live';
+  return '<div class="dtabs">'+[['live','📊 '+esc(cls)+' 반 현황'],['all','🏫 전체 반'],['eval','🧑‍🎓 개인별 평가 기록']].map(function(x){ return '<button class="'+(tb===x[0]?'sel':'alt')+'" data-tab="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'<button class="small" id="dStale" style="display:none">🔄 새 기록 반영</button></div>'; }
+function bindDashTabs(){ qa('.dtabs [data-tab]').forEach(function(b){ b.onclick=function(){ LOCAL.dashTab=b.dataset.tab; renderDash(); }; }); if($('dStale')) $('dStale').onclick=function(){ renderDash(); }; }
+function dashStale(){ var b=$('dStale'); if(b && document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)){ b.style.display=''; return; } if(b){ b.style.display=''; } }
+function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); viewEval(); }
+function dashShell(inner){ var cls=LOCAL.dashCls; $app.innerHTML='<div class="wrap wide-wrap">'+TAPE+'<div class="hud" style="display:flex;align-items:center"><h2>👩‍🏫 교사 대시보드 · '+esc(cls)+'</h2><span class="k" style="margin-left:auto">'+(S.mode==='local'?'로컬 테스트 모드':'Firebase 실시간')+'</span></div>'+dashTabs(cls)+inner+'</div>'; bindDashTabs(); }
+function teamList(room){ return Object.keys((room||{}).teams||{}).map(function(k){ return room.teams[k]; }); }
+
+/* 전체 반 */
+function viewAllRooms(){ var all=LOCAL.allRooms||{}, ids=Object.keys(all).sort();
+  var rows=ids.map(function(id){ var ts=teamList(all[id]), st=0, esc_=0, dur=[], deaths=0, refl=0, last=0;
+    ts.forEach(function(t){ st+=Object.keys(t.players||{}).length; if(t.status==='done'){ esc_++; if(t.start&&t.end) dur.push((t.end-t.start)/1000); } deaths+=t.deaths||0; refl+=Object.keys(t.refl||{}).length;
+      Object.keys(t.log||{}).forEach(function(s){ (t.log[s]||[]).forEach(function(e){ if(e.at>last) last=e.at; }); }); if(t.start>last) last=t.start; });
+    var avg=dur.length?fmt(dur.reduce(function(a,b){return a+b;},0)/dur.length):'-';
+    return '<tr><td><b>'+esc(id)+'</b></td><td>'+ts.length+'</td><td>'+st+'</td><td>'+esc_+' / '+ts.length+'</td><td>'+avg+'</td><td>'+deaths+'</td><td>'+refl+' / '+st+'</td><td>'+(last?new Date(last).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'-')+'</td><td><button class="small" data-go="'+esc(id)+'">이 반 보기</button> <button class="small alt" data-ev="'+esc(id)+'">평가 기록</button></td></tr>'; }).join('');
+  dashShell('<div class="lbl tblwrap mt"><table><thead><tr><th>반</th><th>모둠/개인</th><th>학생 수</th><th>탈출</th><th>평균 탈출 시간</th><th>반송</th><th>다짐 제출</th><th>최근 활동</th><th></th></tr></thead><tbody>'
+    +(rows||'<tr><td colspan="9" class="muted" style="padding:30px">아직 기록이 있는 반이 없어요.</td></tr>')+'</tbody></table></div>'
+    +'<p class="muted mt" style="font-size:12.5px">반 코드별로 모인 기록이에요. [평가 기록]을 누르면 그 반 학생들의 개인별 기록을 볼 수 있어요.</p>');
+  qa('[data-go]').forEach(function(b){ b.onclick=function(){ history.replaceState(null,'','?teacher='+encodeURIComponent(b.dataset.go)); LOCAL.dashCls=b.dataset.go; LOCAL.dashTab='live'; viewTeacher(); }; });
+  qa('[data-ev]').forEach(function(b){ b.onclick=function(){ LOCAL.evalScope=b.dataset.ev; LOCAL.dashTab='eval'; viewEval(); }; }); }
+
+/* 개인별 평가: 계산 */
+var ROUND_PHRASE=['제품의 분리배출 표시와 친환경 소재를 구별하며 자원의 유한성과 생산 단계의 환경 영향을 이해',
+ '불필요한 일회용품을 거절하고 녹색 제품을 고르는 등 기회비용을 고려하여 지속 가능한 소비를 선택',
+ '의복 관리와 에너지 절약 방법을 적용하여 자원을 아끼고 수명을 늘리는 사용 방법을 탐색',
+ '올바른 분리배출과 업사이클링 방법을 적용하여 버려지는 물건을 다시 자원으로 순환시키는 방법을 제시'];
+var DEFAULT_MEMO_SET={}; (typeof MEMO_OPTS!=='undefined'?MEMO_OPTS:[]).forEach(function(m){ DEFAULT_MEMO_SET[m]=1; });
+function lv(x){ return x==='상'?'hi':x==='중'?'mid':x==='하'?'lo':'na'; }
+function studentRecs(scope){ var all=LOCAL.allRooms||{}, out=[];
+  Object.keys(all).sort().forEach(function(cid){ if(scope!=='*' && cid!==scope) return;
+    teamList(all[cid]).sort(function(a,b){ return (a.solo?1:0)-(b.solo?1:0)||((+a.id||0)-(+b.id||0)); }).forEach(function(t){ if(!t.seats||!t.seats.length) return;
+      t.seats.forEach(function(seat){ var pl=(t.players||{})[seat]||{}, log=(t.log||{})[seat]||[], rounds=[], exp=0;
+        for(var r=0;r<4;r++){ var os=(t.status==='lobby')?[]:objsOfSeat(t,seat,r); rounds.push(os); os.forEach(function(o){ exp+=SCN[o][r].steps.filter(function(x){ return x.type!=='info'; }).length; }); }
+        var oks=log.filter(function(e){ return e.ok; }), uniq={}; oks.forEach(function(e){ uniq[e.s]=e; });
+        var solved=Object.keys(uniq).length, first=oks.filter(function(e){ return !e.w&&!e.h; }).length;
+        var wrong=log.reduce(function(a,e){ return a+(e.w||0); },0), hints=log.reduce(function(a,e){ return a+(e.h||0); },0)+log.filter(function(e){ return e.ty==='far'; }).length;
+        var dies=log.filter(function(e){ return e.die; }), memos=log.filter(function(e){ return e.ty==='memo'; });
+        var secs=oks.map(function(e){ return e.sec||0; }), avg=secs.length?Math.round(secs.reduce(function(a,b){return a+b;},0)/secs.length):0;
+        var perR=[0,1,2,3].map(function(r){ var es=oks.filter(function(e){ return e.r===r; }); return {n:es.length, f:es.filter(function(e){ return !e.w&&!e.h; }).length}; });
+        var game=((t.final||{}).by||{})[seat]||0, gc=((t.final||{}).gc||{})[seat]||{ok:0,ng:0}, refl=(t.refl||{})[seat]||null, tnote=(t.tnote||{})[seat]||'';
+        var acc=oks.length?first/oks.length:0, comp=exp?Math.min(1,solved/exp):0;
+        var L1=oks.length<3?'-':(acc>=.7?'상':acc>=.4?'중':'하');
+        var L2=(t.status==='lobby')?'-':((comp>=.9||t.status==='done'||t.status==='final')&&(dies.length<=1||comp>=.9)?'상':comp>=.5?'중':'하');
+        var gameAvg=0; if(t.final&&t.final.by){ var v=Object.keys(t.final.by).map(function(k){return t.final.by[k];}); gameAvg=v.reduce(function(a,b){return a+b;},0)/Math.max(1,v.length); }
+        var L3=t.solo?'혼자':((memos.length>=2&&(game>=gameAvg*.8||!t.final))?'상':(memos.length>=1||game>0)?'중':'하');
+        var rl=refl?(refl.learn||'').length+(refl.realize||'').length+(refl.act||'').length:0, L4=!refl?'미제출':rl>=90?'상':rl>=45?'중':'하';
+        var bon=(t.bonus||{})[seat]||null;
+        out.push({bonus:bon, cls:cid, team:t.solo?'개인':t.id+'모둠', teamId:t.id, seat:seat, name:pl.name||seat, solo:!!t.solo, t:t, rounds:rounds, log:log, exp:exp, solved:solved, first:first, okn:oks.length, acc:acc, comp:comp, wrong:wrong, hints:hints, dies:dies, memos:memos, avg:avg, perR:perR, game:game, gc:gc, refl:refl, tnote:tnote, L:[L1,L2,L3,L4], status:t.status}); }); }); });
+  return out; }
+function seteukDraft(x){ var objs={}; x.rounds.forEach(function(os){ os.forEach(function(o){ objs[o]=1; }); }); var on=Object.keys(objs).map(function(o){ return OBJ[o].name; });
+  var p=[];
+  p.push('‘생활 자원의 순환과 지속 가능한 선택’ 단원의 순환 릴레이 방탈출 활동에서 '+(on.length?on.join('·')+'의 입장이 되어 ':'')+'생산·구매·사용·폐기 단계의 과제를 '+(x.solo?'스스로':'모둠원과 물건을 주고받으며')+' 해결함.');
+  var best=x.perR.map(function(v,i){ return {i:i, rate:v.n?v.f/v.n:0, n:v.n}; }).filter(function(v){ return v.n>=1 && v.rate>=.6; }).sort(function(a,b){ return b.rate-a.rate||b.n-a.n; }).slice(0,2);
+  if(best.length) p.push(best.length>1?ROUND_PHRASE[best[0].i]+'하고, '+ROUND_PHRASE[best[1].i]+'함.':ROUND_PHRASE[best[0].i]+'함.');
+  else if(x.okn) p.push('과제마다 힌트와 단서를 적극 활용하며 자원 순환의 각 단계를 끝까지 탐구함.');
+  if(x.dies.length && x.comp>=.6) p.push('실패(반송)한 뒤 얻은 단서를 활용해 다시 도전하여 과제를 완수하는 끈기를 보임.');
+  else if(x.acc>=.8 && x.okn>=5) p.push('대부분의 과제를 첫 시도에 해결할 만큼 개념을 정확하게 적용함.');
+  if(!x.solo){ var own=x.memos.map(function(m){ return m.txt; }).filter(function(m){ return m && !DEFAULT_MEMO_SET[m]; });
+    if(own.length) p.push('다음 친구에게 “'+cut(own[0],40)+'”와 같은 인수인계 메모를 남겨 정보를 나누며 협력함.');
+    else if(x.memos.length) p.push('라운드마다 인수인계 메모를 남겨 다음 친구의 문제 해결을 도움.');
+    if(x.gc.ok) p.push('최종 분리배출 크레인 게임에서 '+x.gc.ok+'개의 쓰레기를 알맞게 분류하여 모둠의 탈출에 기여함.'); }
+  else if(x.gc.ok) p.push('최종 분리배출 게임에서 '+x.gc.ok+'개의 쓰레기를 알맞게 분류함.');
+  if(x.refl){ if(x.refl.learn) p.push('활동 후 “'+cut(x.refl.learn,45)+'”라는 점을 새롭게 알게 되었다고 성찰하였고,'); if(x.refl.act) p.push('“'+cut(x.refl.act,50)+'”라고 다짐하여 일상에서 자원 순환을 실천하려는 의지를 보임.'); }
+  if(x.tnote) p.push(x.tnote);
+  return p.join(' ').replace(/,\s*$/,'.').replace(/고,\s+“/,'고, “'); }
+function cut(s,n){ s=String(s||'').replace(/\s+/g,' ').trim(); return s.length>n?s.slice(0,n)+'…':s; }
+function bytesNeis(s){ var b=0; for(var i=0;i<s.length;i++){ var c=s.charCodeAt(i); b+=c>127?3:(c===10?2:1); } return b; }
+
+/* 개인별 평가: 화면 */
+function viewEval(){ var all=LOCAL.allRooms||{}, scope=LOCAL.evalScope||LOCAL.dashCls; if(scope!=='*'&&!all[scope]) scope=LOCAL.dashCls;
+  var recs=studentRecs(scope); LOCAL.evalRecs=recs;
+  var opts='<option value="*"'+(scope==='*'?' selected':'')+'>전체 반</option>'+Object.keys(all).sort().map(function(id){ return '<option value="'+esc(id)+'"'+(scope===id?' selected':'')+'>'+esc(id)+' 반</option>'; }).join('');
+  var body=recs.map(function(x,i){ return '<tr class="erow" data-i="'+i+'"><td>'+esc(x.cls)+'</td><td>'+esc(x.team)+'</td><td><b>'+esc(x.name)+'</b></td><td>'+x.rounds.map(function(os){ return os.map(function(o){ return OBJ[o].emoji; }).join('')||'·'; }).join(' → ')+'</td>'
+      +'<td>'+x.solved+' / '+x.exp+'</td><td>'+(x.okn?Math.round(x.acc*100)+'%':'-')+'</td><td>'+x.wrong+'</td><td>'+x.hints+'</td><td>'+x.dies.length+'</td><td>'+(x.avg?fmt(x.avg):'-')+'</td><td>'+(x.solo?'-':x.memos.length)+'</td><td>'+(x.gc.ok||0)+'/'+((x.gc.ok||0)+(x.gc.ng||0))+'</td><td>'+(x.bonus?x.bonus.score+'점':'-')+'</td>'
+      +x.L.map(function(l){ return '<td><span class="lv '+lv(l)+'">'+l+'</span></td>'; }).join('')+'<td>'+(x.refl?'✔':'')+'</td><td><button class="small alt" data-open="'+i+'">자세히 ▸</button></td></tr>'; }).join('');
+  dashShell('<div class="lbl pad mt"><div class="evtop"><label style="margin:0">범위</label><select id="evScope" style="width:auto">'+opts+'</select><span class="muted" style="font-size:12.5px">학생 '+recs.length+'명</span>'
+    +'<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="small" id="csvSum">⬇ 개인별 요약 CSV</button><button class="small alt" id="csvLog">⬇ 상세 활동 로그 CSV</button><button class="small alt" id="csvSet">⬇ 과세특 초안 CSV</button></span></div>'
+    +'<details class="rub mt"><summary>📏 수준 산출 기준 (자동 참고값 — 교사 관찰로 보정하세요)</summary><ul>'
+    +'<li><b>지식·이해</b>: 해결한 과제 중 오답·힌트 없이 첫 시도에 맞힌 비율 — 70% 이상 상, 40% 이상 중, 그 밖 하 (해결 3개 미만은 -)</li>'
+    +'<li><b>문제 해결·끈기</b>: 맡은 과제 완료율과 탈출 여부 — 90% 이상 완료 또는 탈출하고 반송 1회 이하(또는 반송 후 완수) 상, 50% 이상 중, 그 밖 하</li>'
+    +'<li><b>협력·소통</b>(모둠): 인수인계 메모 2개 이상이고 최종 게임 기여가 모둠 평균의 80% 이상이면 상, 메모 1개 이상 또는 게임 참여 중, 그 밖 하</li>'
+    +'<li><b>성찰·실천 의지</b>: 다짐 세 칸 합계 90자 이상 상, 45자 이상 중, 그 밖 하, 안 쓰면 미제출</li></ul></details>'
+    +'<div class="tblwrap mt"><table class="evtbl"><thead><tr><th>반</th><th>모둠</th><th>이름</th><th>맡은 물건 R1→R4</th><th>해결/맡은 과제</th><th>첫 시도 정답률</th><th>오답</th><th>힌트</th><th>반송</th><th>과제당 평균</th><th>메모</th><th>게임 분류</th><th>보너스 슛</th><th>지식·이해</th><th>문제해결</th><th>협력</th><th>성찰</th><th>다짐</th><th></th></tr></thead><tbody>'
+    +(body||'<tr><td colspan="19" class="muted" style="padding:30px">아직 기록이 없어요.</td></tr>')+'</tbody></table></div><div id="evDetail"></div></div>');
+  $('evScope').onchange=function(){ LOCAL.evalScope=this.value; viewEval(); };
+  qa('[data-open]').forEach(function(b){ b.onclick=function(){ var i=+b.dataset.open, box=$('evDetail'); qa('.evtbl tr.on').forEach(function(r){ r.classList.remove('on'); });
+    if(LOCAL.evOpen===i && box.innerHTML){ box.innerHTML=''; LOCAL.evOpen=null; return; } LOCAL.evOpen=i; b.closest('tr').classList.add('on'); var x=recs[i];
+    box.innerHTML='<div class="evcard mt"><div class="evhead"><b>'+esc(x.cls)+' · '+esc(x.team)+' · '+esc(x.name)+'</b><span>'+x.L.map(function(l,k){ return ['지식·이해','문제해결','협력','성찰'][k]+' <span class="lv '+lv(l)+'">'+l+'</span>'; }).join(' ')+'</span><button class="small alt" id="evX">닫기 ✕</button></div>'+evalDetail(x,i)+'</div>';
+    bindDetail(x,i); $('evX').onclick=function(){ box.innerHTML=''; LOCAL.evOpen=null; b.closest('tr').classList.remove('on'); }; box.scrollIntoView({behavior:'smooth',block:'start'}); }; });
+  $('csvSum').onclick=function(){ dlCsv('TAG_개인별요약_'+(scope==='*'?'전체':scope)+'.csv', [['반','모둠','이름','R1 물건','R2 물건','R3 물건','R4 물건','해결 과제','맡은 과제','첫 시도 정답률(%)','오답','힌트','반송','과제당 평균(초)','인수인계 메모','게임 정분류','게임 오분류','보너스 최고점','보너스 정분류','보너스 오분류','지식·이해','문제해결·끈기','협력·소통','성찰·실천','알게 된 점','깨달은 점','실천할 점','교사 메모','모둠 결과']].concat(recs.map(function(x){ return [x.cls,x.team,x.name].concat(x.rounds.map(function(os){ return os.map(function(o){return OBJ[o].name;}).join('+'); })).concat([x.solved,x.exp,x.okn?Math.round(x.acc*100):'',x.wrong,x.hints,x.dies.length,x.avg,x.solo?'':x.memos.length,x.gc.ok||0,x.gc.ng||0,x.bonus?x.bonus.score:'',x.bonus?x.bonus.ok:'',x.bonus?x.bonus.ng:'']).concat(x.L).concat([x.refl?x.refl.learn:'',x.refl?x.refl.realize:'',x.refl?x.refl.act:'',x.tnote,{done:'탈출',final:'최종 단계',play:'진행 중',lobby:'대기'}[x.status]||x.status]); }))); };
+  $('csvLog').onclick=function(){ var rows=[['반','모둠','이름','시각','라운드','물건','과제','유형','결과','걸린 시간(초)','오답','힌트','비고']]; recs.forEach(function(x){ x.log.forEach(function(e){ rows.push([x.cls,x.team,x.name,new Date(e.at).toLocaleString('ko-KR'),e.r!=null?'R'+(e.r+1)+' '+ROUNDS[e.r].name:'',e.o?OBJ[e.o].name:'',logLabel(e),e.ty||'',e.die?'반송('+(ENDINGS[e.die]||{}).name+')':e.ok?'통과':e.ty==='memo'?'메모':e.ty==='far'?'힌트 열기':'',e.sec||'',e.w||0,e.h||0,e.txt||'']); }); }); dlCsv('TAG_상세로그_'+(scope==='*'?'전체':scope)+'.csv',rows); };
+  $('csvSet').onclick=function(){ dlCsv('TAG_과세특초안_'+(scope==='*'?'전체':scope)+'.csv',[['반','모둠','이름','과세특 초안','글자 수','NEIS 바이트(추정)']].concat(recs.map(function(x){ var d=(LOCAL.setDraft||{})[x.cls+'|'+x.teamId+'|'+x.seat]||seteukDraft(x); return [x.cls,x.team,x.name,d,d.length,bytesNeis(d)]; }))); }; }
+function logLabel(e){ if(e.ty==='memo') return '인수인계 메모'; if(e.ty==='bonus') return '보너스 슛 '+e.sc+'점 (정 '+e.ok+' / 오 '+e.ng+' / 콤보 '+e.cb+')'; if(e.ty==='far') return '단톡방 [멀리서 보기] 힌트'; return stepLabel(e.s||''); }
+function evalDetail(x,i){ var rows=x.log.map(function(e){ var res=e.die?'<span class="lv lo">반송</span>':e.ok?(!e.w&&!e.h?'<span class="lv hi">첫 시도 통과</span>':'<span class="lv mid">통과</span>'):e.ty==='memo'?'📝':e.ty==='far'?'💡':'';
+      return '<tr><td>'+new Date(e.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+'</td><td>'+(e.r!=null?'R'+(e.r+1)+' '+ROUNDS[e.r].name:'')+'</td><td class="l">'+esc(logLabel(e))+(e.txt?'<br><small>“'+esc(e.txt)+'”</small>':'')+'</td><td>'+res+'</td><td>'+(e.sec?fmt(e.sec):'')+'</td><td>'+(e.w||'')+'</td><td>'+(e.h||'')+'</td></tr>'; }).join('');
+  var key=x.cls+'|'+x.teamId+'|'+x.seat, d=(LOCAL.setDraft||{})[key]||seteukDraft(x);
+  return '<div class="edbox"><div class="edcol"><h4>🕒 활동 타임라인</h4><div class="tblwrap" style="max-height:300px"><table class="mini"><thead><tr><th>시각</th><th>라운드</th><th>과제</th><th>결과</th><th>시간</th><th>오답</th><th>힌트</th></tr></thead><tbody>'+(rows||'<tr><td colspan="7" class="muted">기록 없음</td></tr>')+'</tbody></table></div>'
+   +(x.refl?'<h4 class="mt">📮 다짐 택배</h4><div class="rq"><b>📘 알게 된 점</b> '+esc(x.refl.learn)+'</div><div class="rq"><b>💡 깨달은 점</b> '+esc(x.refl.realize)+'</div><div class="rq"><b>✊ 실천할 점</b> '+esc(x.refl.act)+'</div>':'<p class="muted mt">다짐 미제출</p>')+'</div>'
+   +'<div class="edcol"><h4>👀 교사 관찰 메모</h4><textarea id="tn'+i+'" rows="3" placeholder="수업 중 관찰한 모습(예: 모둠원에게 분리배출 표시를 설명해 줌)">'+esc(x.tnote)+'</textarea><button class="small mt" id="tns'+i+'">메모 저장</button>'
+   +'<h4 class="mt">✍️ 과세특 초안 <span class="muted" style="font-size:12px">(자동 생성 · 고쳐서 쓰세요)</span></h4><textarea id="sd'+i+'" rows="8">'+esc(d)+'</textarea><div class="sdc" id="sc'+i+'"></div>'
+   +'<div class="row mt" style="gap:6px"><button class="small alt" id="sr'+i+'">↺ 다시 생성</button><button class="small" id="sp'+i+'">📋 복사</button></div></div></div>'; }
+function bindDetail(x,i){ var key=x.cls+'|'+x.teamId+'|'+x.seat, ta=$('sd'+i);
+  function cnt(){ $('sc'+i).textContent=ta.value.length+'자 · NEIS 약 '+bytesNeis(ta.value)+'바이트 (한글 3바이트 기준)'; }
+  ta.oninput=function(){ LOCAL.setDraft=LOCAL.setDraft||{}; LOCAL.setDraft[key]=ta.value; cnt(); }; cnt();
+  $('sr'+i).onclick=function(){ x.tnote=$('tn'+i).value.trim(); ta.value=seteukDraft(x); LOCAL.setDraft=LOCAL.setDraft||{}; LOCAL.setDraft[key]=ta.value; cnt(); };
+  $('sp'+i).onclick=function(){ (navigator.clipboard?navigator.clipboard.writeText(ta.value):Promise.reject()).then(function(){ toast('📋 복사했어요'); },function(){ ta.select(); }); };
+  $('tns'+i).onclick=function(){ var v=$('tn'+i).value.trim(); S.updateTeam(x.cls,x.teamId,function(t){ if(!t) return undefined; t.tnote=t.tnote||{}; t.tnote[x.seat]=v; return t; }).then(function(){ x.tnote=v; toast('👀 관찰 메모를 저장했어요'); }); }; }
+function dlCsv(name,rows){ var csv='﻿'+rows.map(function(r){ return r.map(function(v){ return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
+  var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },500); }
+
+/* ============================== 시작 ============================== */
+(function boot(){ ROUGH=''; bindFooter();
+  var useFb = CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId; S = useFb ? FireStore : LocalStore;
+  $('modebar').textContent = useFb ? '' : '로컬 테스트 모드 — 같은 브라우저의 탭끼리만 연결돼요. 실제 수업은 index.html의 CONFIG.firebase를 채워 주세요.';
+  S.init().catch(function(e){ console.warn('Firebase 실패, 로컬 모드', e); S=LocalStore; $('modebar').textContent='⚠️ 서버(Firebase)에 연결하지 못해 로컬 모드로 실행 중 — 인터넷 연결을 확인하고 새로고침해 주세요.'; return S.init(); }).then(function(){
+    if(hasQ('tv')) return viewTV(); if(hasQ('teacher')) return viewTeacher(); var sv=loadMe(); if(sv&&sv.at&&Date.now()-sv.at<3*3600*1000&&sv.cls&&sv.team){ try{ sessionStorage.setItem('tag_intro','1'); }catch(e){} ME=sv; enterTeam(); setTimeout(function(){ toast('↩ 하던 곳으로 다시 들어왔어요'); },600); return; } viewHome(); var seen=false; try{ seen=sessionStorage.getItem('tag_intro')==='1'; }catch(e){} if(!seen&&!hasQ('nointro')) playIntro(); });
+})();
+
+
