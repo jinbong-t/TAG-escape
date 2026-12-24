@@ -23,8 +23,7 @@ function openSignal(c){ if(document.querySelector('.sigmodal')) return; var d=do
 function sceneHtml(obj,r,step){ var sc=SCN[obj][r], st=sc.steps[step], key=obj+'|'+r+'|'+step;
   var ctx={team:TEAM, L:(LOCAL.pz[key]=LOCAL.pz[key]||{})};
   return '<div class="lbl scene pop" id="scene"><div class="head"><div><div class="addr">'+sc.addr+'</div><h3>'+sc.place+'</h3></div><span class="stp">'+(step+1)+' / '+sc.steps.length+'</span></div>'
-   +'<div class="body"><div class="say"><div class="av">'+OBJ[obj].av+'</div><div class="tx marker" id="btx"></div></div>'
-   +(function(){ var c=needClue(obj,r); return c&&c.need===st.id?'<button class="cyclesig'+((LOCAL.sigSeen||{})[key]?'':' glow')+'" id="bSig"><span class="spin">♻️</span><span><b>순환 신호 도착!</b><small>이 문제의 단서 조각은 혼자 있지 않아 · 눌러 봐</small></span></button>':''; })()
+   +'<div class="body"><div class="say"><div class="av">'+OBJ[obj].av+'</div><div class="tx marker" id="btx"></div>'+(function(){ var c=needClue(obj,r); return c&&c.need===st.id?'<button class="cyclesig'+((LOCAL.sigSeen||{})[key]?'':' glow')+'" id="bSig" title="순환 신호"><span class="spin">♻️</span><b>신호</b></button>':''; })()+'</div>'
    +(st.q?'<div class="q">'+st.q+'</div>':'')+(st.pre||'')+'<div id="puz">'+PZ[st.type].html(st,ctx)+'</div><div class="fb" id="fb"></div>'
    +'<div class="hintbox" id="hintbox"></div><div class="foot">'+(prevSnaps(obj,r,step).length?'<button class="alt small" id="bPrev">📜 앞 문제 다시 보기</button>':'')+'<button class="alt small" id="bHint">💡 '+OBJ[obj].buddy+'에게 힌트 (−5)</button></div><div id="memlist">'+memListHtml()+'</div></div></div>'; }
 function bindStep(obj,r,step){ var sc=SCN[obj][r], st=sc.steps[step], key=obj+'|'+r+'|'+step, lock=false;
