@@ -470,3 +470,7 @@ PZ.lights = { html:function(st){ return '<div class="strip"><div class="plug">�
     q('#lTip').onclick=function(){ if(api.locked()) return; var n=need(); if(!n.length) return; tip=n[0]; draw(); tone([523,784],.06); };
     draw(); c.L.cheat=function(){ need().forEach(function(k){ press(on,k); c.L.pressed.push(k); }); draw(); if(done()) api.ok(st.fb); }; } };
 
+/* 냉장고 슬라이딩 */
+function slideInit(){ return [
+  {id:'apple',l:'🍎 나',r:1,c:0,n:2,d:'h',bg:'#ffcfd2',me:1},{id:'milk',l:'🥛',r:0,c:2,n:2,d:'v',bg:'#fff3b0'},{id:'kimchi',l:'🫙',r:1,c:3,n:2,d:'v',bg:'#d7e3ff'},
+  {id:'banchan',l:'🍱 반찬통',r:0,c:3,n:2,d:'h',bg:'#cdeccf'},{id:'ketchup',l:'🥫 케첩',r:2,c:0,n:2,d:'h',bg:'#fde2c4'},{id:'butter',l:'🧈 버터',r:3,c:1,n:2,d:'h',bg:'#e8dcff'}]; }
