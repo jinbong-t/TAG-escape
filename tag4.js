@@ -4,7 +4,7 @@ function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')===
   if(!ok){ askBox({title:'🔒 교사 대시보드', msg:'교사 비밀번호를 입력하세요', input:'password', noCancel:true, check:function(v){ return v===CONFIG.teacherPin?'':'비밀번호가 틀렸어요'; }, cb:function(){ try{ sessionStorage.setItem('tag_t','1'); }catch(e){} LOCAL.tOk=true; viewTeacher(); }}); if(!LOCAL.tOk) return; }
   var cls=qs('teacher'); if(cls) cls=normCls(cls); if(!cls){ askBox({title:'반 코드', input:'text', ph:'1-3', noCancel:true, cb:function(v){ history.replaceState(null,'','?teacher='+encodeURIComponent(normCls(v))); viewTeacher(); }}); return; }
   LOCAL.dashCls=cls; LOCAL.dashTab=LOCAL.dashTab||'live'; stopWatch();
-  LOCAL.dashFn=function(all){ LOCAL.allRooms=all; if(LOCAL.dashTab!=='live'){ dashStale(); return; } var room=all[cls]||{teams:{},events:[]}; var teams=Object.keys(room.teams).map(function(k){return room.teams[k];}).sort(function(a,b){ return (a.solo?1:0)-(b.solo?1:0) || ((+a.id||0)-(+b.id||0)); });
+  LOCAL.dashFn=function(all){ LOCAL.allRooms=all; if(LOCAL.dashTab==='find'){ findRender(); return; } if(LOCAL.dashTab!=='live'){ dashStale(); return; } var room=all[cls]||{teams:{},events:[]}; var teams=Object.keys(room.teams).map(function(k){return room.teams[k];}).sort(function(a,b){ return (a.solo?1:0)-(b.solo?1:0) || ((+a.id||0)-(+b.id||0)); });
     var mist={}, memos=[];
     teams.forEach(function(t){ Object.keys(t.stats||{}).forEach(function(s){ var m=t.stats[s].mist||{}; Object.keys(m).forEach(function(k){ mist[k]=(mist[k]||0)+m[k]; }); });
       Object.keys(t.memos||{}).forEach(function(k){ memos.push(t.id+'모둠 · '+OBJ[k.split('_')[0]].emoji+' R'+(+k.split('_')[1]+1)+' · '+t.memos[k].from+': '+t.memos[k].text); }); });
@@ -50,14 +50,14 @@ function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')===
 
 /* ---------- 교사 대시보드: 탭 · 전체 반 · 개인별 평가 기록 ---------- */
 function dashTabs(cls){ var tb=LOCAL.dashTab||'live';
-  return '<div class="dtabs">'+[['live','📊 '+esc(cls)+' 반 현황'],['all','🏫 전체 반'],['eval','🧑‍🎓 개인별 평가 기록'],['help','📖 사용법']].map(function(x){ return '<button class="'+(tb===x[0]?'sel':'alt')+'" data-tab="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'<button class="small" id="dStale" style="display:none">🔄 새 기록 반영</button></div>'; }
+  return '<div class="dtabs">'+[['live','📊 '+esc(cls)+' 반 현황'],['all','🏫 전체 반'],['eval','🧑‍🎓 개인별 평가 기록'],['find','🔎 학생 찾기'],['help','📖 사용법']].map(function(x){ return '<button class="'+(tb===x[0]?'sel':'alt')+'" data-tab="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'<button class="small" id="dStale" style="display:none">🔄 새 기록 반영</button></div>'; }
 function bindDashTabs(){ qa('.dtabs [data-tab]').forEach(function(b){ b.onclick=function(){ LOCAL.dashTab=b.dataset.tab; renderDash(); }; }); if($('dStale')) $('dStale').onclick=function(){ renderDash(); }; }
 function dashStale(){ var b=$('dStale'); if(b && document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)){ b.style.display=''; return; } if(b){ b.style.display=''; } }
-function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); if(tb==='help') return viewHelp(); viewEval(); }
+function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); if(tb==='help') return viewHelp(); if(tb==='find') return viewFind(); viewEval(); }
 
 
 /* 교사: 잘못 들어간 학생을 다른 학년·반·모둠으로 옮기기 (도착 모둠은 '대기' 상태여야 함) */
-function moveBox(cls,id,seat,name){ var d=document.createElement('div'); d.className='modal askm'; var g0=+(cls.split('-')[0])||1, c0=+(cls.split('-')[1])||1;
+function moveBox(cls,id,seat,name){ var d=document.createElement('div'); d.className='modal askm'; var nc=normCls(cls), g0=+(nc.split('-')[0])||1, c0=+(nc.split('-')[1])||1;
   d.innerHTML='<div class="lbl box pad"><h3 style="font-size:21px">📦 '+esc(name)+' 옮기기</h3><p class="muted mt" style="font-size:14px;line-height:1.6">지금: '+esc(cls)+' · '+esc(id)+'모둠 · '+esc(seat)+' 자리</p>'
    +'<label class="mt">옮길 곳</label><div class="clsrow" style="grid-template-columns:1fr 1fr 1fr"><select id="mvG">'+GRADES.map(function(g){ return '<option value="'+g+'"'+(g===g0?' selected':'')+'>'+g+'학년</option>'; }).join('')+'</select><select id="mvC">'+Array.from({length:CLASS_MAX},function(_,i){ return i+1; }).map(function(c){ return '<option value="'+c+'"'+(c===c0?' selected':'')+'>'+c+'반</option>'; }).join('')+'</select><select id="mvT">'+Array.from({length:10},function(_,i){ return i+1; }).map(function(t){ return '<option value="'+t+'">'+t+'모둠</option>'; }).join('')+'</select></div>'
    +'<label class="mt">자리</label><select id="mvS"><option value="">빈 자리 아무 곳</option>'+SEATS.map(function(x){ return '<option value="'+x+'">'+x+' 자리</option>'; }).join('')+'</select>'
@@ -76,6 +76,24 @@ function moveBox(cls,id,seat,name){ var d=document.createElement('div'); d.class
             if(t.status==='lobby') delete t.players[seat]; else if(t.status==='play'||t.status==='final'){ t.away=t.away||{}; if(t.away[seat]==null) t.away[seat]=t.status==='final'?3:(t.round||0); if(presentSeats(t).length<1) delete t.away[seat]; }
             return t; })
           .then(function(){ d.remove(); toast('📦 '+esc(name)+' → '+esc(tc)+' '+esc(tt)+'모둠 '+got+' 자리로 옮겼어요'); }); }, function(){ fail('연결이 불안정해요. 다시 눌러 주세요'); }); }; }
+
+/* 교사: 학생 이름으로 모든 반에서 찾기 */
+function viewFind(){ var q=LOCAL.findQ||'';
+  dashShell('<div class="lbl pad mt2"><h3>🔎 학생 이름으로 찾기</h3><p class="muted" style="font-size:13px;margin-top:4px">모든 반·모둠·혼자 하기 기록에서 찾아요. 이름 일부만 써도 돼요. 학생이 잘못 들어간 곳을 찾을 때 쓰세요.</p>'
+   +'<input id="findIn" class="mt" placeholder="학생 이름 (예: 민준)" value="'+esc(q)+'" autocomplete="off" style="font-size:20px"><div id="findRes" class="mt"></div></div>');
+  var inp=$('findIn'); inp.oninput=function(){ LOCAL.findQ=inp.value; findRender(); }; inp.focus(); try{ inp.setSelectionRange(q.length,q.length); }catch(e){} findRender(); }
+function findRender(){ var box=$('findRes'); if(!box) return; var q=(LOCAL.findQ||'').trim().replace(/\s/g,''); var all=LOCAL.allRooms||{}, rows=[], now=Date.now();
+  if(!q){ box.innerHTML='<p class="muted">이름을 입력하면 바로 찾아요.</p>'; return; }
+  Object.keys(all).sort().forEach(function(cls){ teamList(all[cls]).forEach(function(t){ Object.keys(t.players||{}).forEach(function(s){ var nm=(t.players[s]||{}).name||''; if(nm.replace(/\s/g,'').indexOf(q)<0) return;
+      var aw=(t.away||{})[s]!=null, st=t.status==='done'?'✨ 탈출':t.status==='final'?'최종 LOOP':t.status==='play'?'R'+((t.round||0)+1)+' '+ROUNDS[t.round||0].name:'대기';
+      var ls=Math.max(((t.ping||{})[s])||0, ((t.log||{})[s]||[]).reduce(function(a,e){ return Math.max(a,e.at||0); },0)), ago=ls?Math.round((now-ls)/1000):-1;
+      var dot=t.solo||t.status==='done'?'':(ago<0?'⚪':ago<90?'🟢':ago<300?'🟡':'🔴');
+      rows.push({cls:cls, t:t, s:s, nm:nm, html:'<tr><td><b>'+esc(cls)+'</b></td><td>'+(t.solo?'혼자 하기':esc(t.id)+'모둠')+'</td><td>'+(t.solo?'-':esc(s))+'</td><td class="l">'+dot+' <b>'+esc(nm).replace(esc(q),'<mark>'+esc(q)+'</mark>')+'</b>'+(aw?' <small class="muted">(빠짐)</small>':'')+'</td><td>'+st+'</td><td>'+(ago<0?'-':ago<60?'방금':Math.floor(ago/60)+'분 전')+'</td>'
+        +'<td><button class="mini-btn" data-fgo="'+esc(cls)+'">이 반 보기</button>'+(!t.solo&&t.status!=='done'?'<button class="mini-btn" data-fmv="'+esc(cls)+'|'+esc(t.id)+'|'+s+'|'+esc(nm)+'">옮기기</button>':'')+'<button class="mini-btn" data-fev="'+esc(cls)+'">평가 기록</button></td></tr>'}); }); }); });
+  box.innerHTML=rows.length?'<div class="tblwrap"><table><thead><tr><th>반</th><th>모둠</th><th>자리</th><th>이름</th><th>상태</th><th>최근 활동</th><th></th></tr></thead><tbody>'+rows.map(function(r){ return r.html; }).join('')+'</tbody></table></div><p class="muted mt" style="font-size:12px">'+rows.length+'명 찾음 · 같은 이름이 여러 곳에 있으면 잘못 들어간 기록일 수 있어요</p>':'<p class="muted">"'+esc(q)+'"(이)라는 학생을 찾지 못했어요.</p>';
+  box.querySelectorAll('[data-fgo]').forEach(function(b){ b.onclick=function(){ history.replaceState(null,'','?teacher='+encodeURIComponent(b.dataset.fgo)); LOCAL.dashCls=b.dataset.fgo; LOCAL.dashTab='live'; viewTeacher(); }; });
+  box.querySelectorAll('[data-fev]').forEach(function(b){ b.onclick=function(){ LOCAL.evalScope=b.dataset.fev; LOCAL.dashTab='eval'; viewEval(); }; });
+  box.querySelectorAll('[data-fmv]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.fmv.split('|'); moveBox(p[0],p[1],p[2],p.slice(3).join('|')); }; }); }
 function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathname;
   function sec(t,b){ return '<div class="lbl pad mt2 helpsec"><h3>'+t+'</h3>'+b+'</div>'; }
   var faq=[
@@ -85,6 +103,7 @@ function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathna
    ['대기실에서 한 자리가 멈춰 있어요','아래 <b>반 현황</b> 탭에서 그 자리의 <b>[비우기]</b>를 눌러요. 그 학생은 자리를 다시 누르면 돼요.'],
    ['한 명이 못 들어와서 모둠이 못 풀어요','<b>2명 이상 앉았으면 먼저 출발</b>해도 돼요(인원에 맞춰 물건 수가 정해져요). 진행 중에 한 명이 빠졌다면 <b>[빼기]</b>를 눌러요. 그 학생 물건을 옆 자리 친구가 대신 맡고, 마지막 L·O·O·P에서 빠진 자리 글자는 자동으로 눌려요. 돌아오면 <b>[되돌리기]</b>.'],
    ['학생이 다른 학년·반·모둠에 들어갔어요','반 현황에서 그 학생의 <b>[옮기기]</b>를 누르고 학년·반·모둠을 골라요. 학생 태블릿이 자동으로 새 모둠 대기실로 넘어가요. (옮길 모둠은 출발 전이어야 해요)'],
+   ['학생이 어디에 들어갔는지 모르겠어요','<b>🔎 학생 찾기</b> 탭에서 이름을 입력하면 모든 반·모둠에서 찾아 줘요. 거기서 바로 [옮기기]도 할 수 있어요.'],
    ['같은 이름 학생이 둘이에요','앱이 "같은 이름이 있어요"라고 물어봐요. 다른 친구라면 <b>이름 뒤에 번호</b>(예: 민준2)를 붙여 다시 접수하게 해요.'],
    ['모둠이 한 문제에서 너무 오래 막혀요','반 현황의 <b>[다음 라운드]</b>로 그 라운드를 넘길 수 있어요. 먼저 학생 화면의 <b>💡 힌트</b>나 <b>♻️ 신호</b>(단서가 친구 화면에 있을 때)를 눌러 보게 해요.'],
    ['교실 TV 마지막 장면이 안 나와요','모든 모둠이 탈출하고, 모든 학생이 <b>다짐 택배</b>를 보내고, 보너스 게임 중인 학생이 없어야 열려요. TV 아래에 남은 학생 이름이 떠요. 빠진 학생은 기다리지 않아요.']
