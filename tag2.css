@@ -1,3 +1,5 @@
+.r-title .wow{animation:slam .5s calc(var(--tb) + 2.4s) cubic-bezier(.3,1.7,.5,1) both;font-size:76px}
+.r-title .i-sub{animation:pop .6s calc(var(--tb) + 3s) both;font-family:'Gaegu';font-weight:700;font-size:23px}
 .r-title button{margin-top:16px;font-size:18px;opacity:0;animation:pop .5s calc(var(--tb) + 3.6s) both,cluepulse 1.6s calc(var(--tb) + 4s) infinite}
 .receipt{margin:14px auto 0;max-width:420px;background:#fff;border:2.5px dashed var(--ink);padding:10px 12px;text-align:left;font-size:13.5px}
 .receipt .rh{font-family:'Black Han Sans';font-size:17px;text-align:center;border-bottom:2px dashed var(--ink);padding-bottom:6px;margin-bottom:4px}
