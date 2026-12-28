@@ -1,3 +1,28 @@
+/* ---------- 플레이 ---------- */
+function myObjs(){ return objsOfSeat(TEAM, ME.seat, TEAM.round); }
+function viewPlay(){ var t=TEAM, r=t.round, mine=myObjs();
+  if(!t.solo && r>0 && !LOCAL.shown['arr'+r]){ LOCAL.shown['arr'+r]=true; showArrival(mine[0], r); }
+  var pending=mine.filter(function(o){ return !((t.prog[pkey(o,r)]||{}).done); });
+  var multi=t.solo||mine.length>1; if(!mine.length){ $app.innerHTML='<div class="wrap">'+TAPE+'<div class="lbl pad center pop"><h2>잠깐 쉬는 중</h2><p class="mt" style="line-height:1.6">선생님이 이 자리를 잠시 빼 두었어요.<br>내 물건은 옆 친구가 대신 맡고 있어요.</p><p class="muted mt" style="font-size:13px">선생님이 되돌리면 자동으로 다시 들어가요.</p></div></div>'; LOCAL.stepKey=null; return; }
+  if(!LOCAL.tab || mine.indexOf(LOCAL.tab)<0 || (!multi) || LOCAL.tabRound!==r){ LOCAL.tab=multi?(pending[0]||mine[0]):mine[0]; LOCAL.tabRound=r; LOCAL.manualTab=false; }
+  var needMemo=function(o){ return !t.solo && r<3 && !(t.memos||{})[pkey(o,r)]; };
+  if(multi && (t.prog[pkey(LOCAL.tab,r)]||{}).done && pending.length && !LOCAL.manualTab && !needMemo(LOCAL.tab)) LOCAL.tab=pending[0];
+  var obj=LOCAL.tab, p=t.prog[pkey(obj,r)]||{step:0,done:false};
+  var key=obj+'|'+r+'|'+(p.done?'done':p.step)+'|'+(LOCAL.deaths||0)+'|'+mine.join(',');
+  if(LOCAL.stepKey===key && $('scene')){ refreshHud(); return; }
+  clearTimers(); LOCAL.stepKey=key;
+  var html='<div class="wrap play">'+TAPE+'<div class="pgrid"><div class="pside">'+hudHtml(obj)+'<div id="clues">'+clueBarHtml(r)+'</div>';
+  if(multi) html+=(t.solo?'':'<div class="ju" style="font-size:13px;margin:8px 0 -2px">🤝 빠진 친구의 물건도 내가 맡았어요</div>')+'<div class="tabs">'+mine.map(function(o){ var d=(t.prog[pkey(o,r)]||{}).done; return '<button class="alt '+(o===obj?'sel ':'')+(d?'fin':'')+'" data-o="'+o+'">'+OBJ[o].emoji+' '+OBJ[o].name+(d?'<i class="ck">✓</i>':'')+'</button>'; }).join('')+'</div>';
+  html += '</div><div class="pmain">'+(p.done ? (t.solo?soloDoneHtml(obj):(needMemo(obj)||!pending.length)?waitHtml(obj,r):soloDoneHtml(obj)) : sceneHtml(obj,r,p.step));
+  html+='</div></div><div class="center" style="margin-top:14px"><a href="#" class="resetlink" id="bResetMe">↩ 잘못 들어왔어요 · 이 태블릿 처음으로</a></div></div>';
+  $app.innerHTML=html; $('bResetMe').onclick=function(e){ e.preventDefault(); askReset(false); };
+  qa('.tabs button').forEach(function(b){ b.onclick=function(){ LOCAL.tab=b.dataset.o; LOCAL.manualTab=true; LOCAL.stepKey=null; viewPlay(); }; });
+  bindChat(); var sc=SCN[obj][r];
+  if(sc.claw && !p.done) claw('hover'); else claw();
+  clawLevel(t.gauge[obj]);
+  if(p.done){ if(!t.solo) bindMemo(obj,r); if($('bNextObj')) $('bNextObj').onclick=function(){ LOCAL.tab=pending[0]; LOCAL.manualTab=false; LOCAL.stepKey=null; viewPlay(); }; }
+  else bindStep(obj,r,p.step);
+}
 function hudHtml(obj){ var t=TEAM, r=t.round, g=t.gauge[obj], o=OBJ[obj];
   var tr='<div class="track">'+ROUNDS.map(function(x,i){ return '<b class="'+(i<r?'on':(i===r?'now':''))+'">'+(i<r?'✓':(i===r?'●':i+1))+'</b>'; }).join('<i></i>')+'</div><div class="track-l">'+ROUNDS.map(function(x){return '<span>'+x.name+'</span>';}).join('')+'</div>';
   var team = t.solo ? '' : '<div class="team" id="ring">'+ringHtml()+'</div>';
@@ -374,28 +399,4 @@ function trueCard(quiet){ var t=TEAM; if(!quiet){ sWin(); setTimeout(function(){
   bindRefl(); $('bBonus').onclick=function(){ bonusGame(); };
   $('bReplayEnd').onclick=function(){ rebirth(function(){}); };
   $('bHome').onclick=function(){ askBox({title:'처음 화면으로 갈까요?', ok:'처음으로', cb:function(){ try{localStorage.removeItem('tag_me_v2');}catch(e){} stopWatch(); viewHome(); }}); }; }
-
-/* ============================== TV ============================== */
-function viewTV(){ var cls=qs('tv'); if(cls) cls=normCls(cls); if(!cls){ askBox({title:'📺 교실 TV', msg:'반 코드를 입력하세요', input:'text', ph:'1-3', noCancel:true, cb:function(v){ history.replaceState(null,'','?tv='+encodeURIComponent(normCls(v))); viewTV(); }}); return; }
-  var last=0;
-  var tvRoom=null; if(LOCAL.tvTick) clearInterval(LOCAL.tvTick); LOCAL.tvTick=setInterval(function(){ if(tvRoom) tvRender(tvRoom); },20000);
-  S.watchRoom(cls,function(room){ tvRoom=room; tvRender(room); });
-  function tvRender(room){ var teams=Object.keys(room.teams).map(function(k){return room.teams[k];}).filter(function(t){return !t.solo;}).sort(function(a,b){return (+a.id||0)-(+b.id||0);});
-    var icons=[]; teams.forEach(function(t){ if(t.status!=='done') (t.deathLog||[]).forEach(function(d){ icons.push(d.obj); }); });
-    var kg=icons.length*7, rows=[], k=0, w=2*Math.ceil(Math.sqrt(icons.length||1))-1; while(k<icons.length){ rows.push(icons.slice(k,k+w)); k+=w; if(w>1) w-=2; } var hillH=Math.min(330,30+rows.length*44);
-    var now=Date.now(), allTeamsDone=teams.length && teams.every(function(t){return t.status==='done';});
-    var pending=[]; teams.forEach(function(t){ presentSeats(t).forEach(function(s){ var nm=((t.players||{})[s]||{}).name||s; if(!(t.refl||{})[s]) pending.push(nm+' (다짐)'); var bl=(t.blive||{})[s]; if(bl && now-bl<180000) pending.push(nm+' (보너스 중)'); }); });
-    var allDone=allTeamsDone && !pending.length;
-    $app.innerHTML='<div class="tvwrap">'+TAPE+'<div class="tvhead"><div><div class="k">TAG: 버려지기 전에 · 교실 상황판</div><h1>우리 반 쓰레기산 · '+esc(cls)+'</h1></div><div class="ju" style="font-size:20px">탈출 '+teams.filter(function(t){return t.status==='done';}).length+' / '+teams.length+' 모둠</div></div>'
-     +'<div class="tvgrid"><div class="lbl mountain"><div class="kg">'+kg+'<small>kg</small></div><div class="ju muted" style="position:absolute;left:24px;top:96px;font-size:14px">물건이 반송될 때마다 산이 높아진다 · 모둠이 탈출하면 그 모둠의 쓰레기가 사라진다</div>'
-     +'<svg style="position:absolute;left:0;bottom:0;width:100%;height:'+hillH+'px" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M-2 102 Q20 70 38 30 Q50 -2 62 30 Q80 70 102 102Z" fill="#c99a5d" stroke="#2b1d12" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>'
-     +'<div class="heap">'+rows.map(function(r){ return '<div>'+r.map(function(o){ return '<span>'+sticker(o,'dead',46)+'</span>'; }).join('')+'</div>'; }).join('')+'</div></div>'
-     +'<div class="teams">'+(teams.length?teams.map(function(t){ var st=t.status==='done'?'✨ 탈출':t.status==='final'?'🦾 최종':t.status==='play'?'R'+(t.round+1)+' '+ROUNDS[t.round].name:'대기';
-        var objs=t.status==='lobby'?'':t.seats.map(function(s){ return objsOfSeat(t,s,t.round).map(function(o){return sticker(o,t.status==='done'?'happy':'normal',38);}).join(''); }).join('');
-        return '<div class="lbl tcard '+(t.status==='done'?'done':'')+'"><h3><span>'+esc(t.id)+'모둠</span><span style="font-size:16px">'+st+'</span></h3><div class="objs">'+(objs||'…')+'</div><div class="ju muted" style="font-size:13px">'+SEATS.filter(function(s){return t.players[s];}).map(function(s){return s+' '+esc(t.players[s].name);}).join(' · ')+'</div><div class="ju" style="font-size:13px;margin-top:4px">반송 '+(t.deaths||0)+'회</div></div>'; }).join(''):'<div class="lbl pad ju">아직 입장한 모둠이 없어요</div>')+'</div></div>'
-     +(function(){ var lb=roomBonus(room).slice(0,5); return lb.length?'<div class="lbl board"><h3>🏆 보너스 슛 TOP 5</h3>'+lb.map(function(x,i){ return '<div class="brow"><b>'+['🥇','🥈','🥉','4','5'][i]+'</b><span>'+esc(x.name)+' <small>'+esc(x.team)+'</small></span><em>'+x.score+'점</em></div>'; }).join('')+'</div>':''; })()
-     +'<div class="lbl ticker">'+(room.events||[]).slice(-4).reverse().map(function(e){ return '<div>'+esc(e.text)+'</div>'; }).join('')+'</div></div>'
-     +(allDone?'<div class="classend">'+TAPE+'<div class="letter" style="font-size:130px">LOOP</div><h1 style="margin-top:10px;font-size:46px">우리 반 쓰레기산 0kg</h1><p class="ju" style="font-size:20px;margin-top:10px">사진작가가 다시 찍은 사진: 쓰레기 더미가 있던 자리에 다시 태어난 물건들</p><div class="cast">'+sticker('pet','happy',90)+sticker('shirt','happy',100)+sticker('chair','happy',94)+sticker('apple','happy',88)+'</div>'+(function(){ var lb=roomBonus(room).slice(0,5); return lb.length?'<div class="lbl board endboard"><h3>🏆 보너스 슛 최종 TOP 5</h3>'+lb.map(function(x,i){ return '<div class="brow"><b>'+['🥇','🥈','🥉','4','5'][i]+'</b><span>'+esc(x.name)+' <small>'+esc(x.team)+'</small></span><em>'+x.score+'점</em></div>'; }).join('')+'</div>':''; })()+'</div>'
-     :(allTeamsDone?'<div class="lbl waitend">✨ 모든 모둠 탈출 완료! 마지막 장면은 모두가 다짐을 보내고 보너스 게임을 마치면 열려요. <small>남은 친구: '+pending.slice(0,12).map(esc).join(', ')+(pending.length>12?' 외 '+(pending.length-12)+'명':'')+'</small></div>':''));
-    var newest=(room.events||[]).length?room.events[room.events.length-1].ts:0; if(newest>last){ if(last) tone([330,440],.08); last=newest; } } }
 
