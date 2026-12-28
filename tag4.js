@@ -113,7 +113,8 @@ function dlCsv(name,rows){ var csv='﻿'+rows.map(function(r){ return r.map(func
 (function boot(){ ROUGH=''; bindFooter();
   var useFb = CONFIG.firebase && CONFIG.firebase.apiKey && CONFIG.firebase.projectId; S = useFb ? FireStore : LocalStore;
   $('modebar').textContent = useFb ? '' : '로컬 테스트 모드 — 같은 브라우저의 탭끼리만 연결돼요. 실제 수업은 index.html의 CONFIG.firebase를 채워 주세요.';
-  S.init().catch(function(e){ console.warn('Firebase 실패, 로컬 모드', e); S=LocalStore; $('modebar').textContent='⚠️ 서버(Firebase)에 연결하지 못해 로컬 모드로 실행 중 — 인터넷 연결을 확인하고 새로고침해 주세요.'; return S.init(); }).then(function(){
+  function tryInit(n){ return S.init().catch(function(e){ if(useFb && n<2){ return new Promise(function(r){ setTimeout(r,1500); }).then(function(){ return tryInit(n+1); }); } throw e; }); }
+  tryInit(0).catch(function(e){ console.warn('Firebase 실패, 로컬 모드', e); S=LocalStore; window.FB_FAIL=!!useFb; $('modebar').textContent='⚠️ 서버(Firebase)에 연결하지 못해 로컬 모드로 실행 중 — 인터넷 연결을 확인하고 새로고침해 주세요.'; return S.init(); }).then(function(){
     if(hasQ('tv')) return viewTV(); if(hasQ('teacher')) return viewTeacher(); var sv=loadMe(); if(sv&&sv.at&&Date.now()-sv.at<3*3600*1000&&sv.cls&&sv.team){ try{ sessionStorage.setItem('tag_intro','1'); }catch(e){} ME=sv; enterTeam(); setTimeout(function(){ toast('↩ 하던 곳으로 다시 들어왔어요'); },600); return; } viewHome(); var seen=false; try{ seen=sessionStorage.getItem('tag_intro')==='1'; }catch(e){} if(!seen&&!hasQ('nointro')) playIntro(); });
 })();
 
