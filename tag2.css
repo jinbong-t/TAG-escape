@@ -1,3 +1,8 @@
+.receipt .rr{display:grid;grid-template-columns:62px 1fr;gap:6px;padding:5px 0;border-bottom:1px dotted #0003;line-height:1.45}.receipt .rr span{font-family:'Jua';color:var(--ink2)}.receipt .rr b{font-weight:400}
+.receipt .tot{border-bottom:none;border-top:2px solid var(--ink);margin-top:4px}.receipt .tot b{font-family:'Jua'}
+
+/* LOOP 압착 스위치 */
+.press{position:relative;margin:14px auto 4px;width:240px;text-align:center}
 .press .piston{pointer-events:none;position:relative;z-index:1;height:80px;justify-content:flex-end;display:flex;flex-direction:column;align-items:center}
 .press .rod{width:22px;height:40px;background:repeating-linear-gradient(0deg,#9aa1a6 0 6px,#7c8388 6px 12px);border:3px solid var(--ink);border-bottom:none}
 .press .plate{width:150px;height:34px;letter-spacing:2px;background:#cfd5d9;border:3.5px solid var(--ink);border-radius:6px;display:grid;place-items:center;font-family:'Black Han Sans';font-size:44px;color:var(--ink);box-shadow:inset 0 -8px 0 #aab1b6}
