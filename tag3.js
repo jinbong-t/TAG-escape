@@ -1,3 +1,17 @@
+function holeWrong(){ var n=0, st=(TEAM&&TEAM.stats)||{}; Object.keys(st).forEach(function(k){ n+=((st[k].mist||{})['shirt-hole']||0); }); return n; }
+function farOpen(){ return holeWrong()>=2; }
+function chatOrder(){ if(!LOCAL.chatOrder){ var o; do{ o=shuffle([0,1,2,3]); }while(o.join('')==='0123'); LOCAL.chatOrder=o; } return LOCAL.chatOrder; }
+function chatHtml(){ var far=!!LOCAL.chatShape, order=chatOrder();
+  return '<div class="mission">📌 <b>진우 폰의 대화가 뒤죽박죽 섞였다.</b> 대화를 <b>날짜순으로 이어 보면</b> 할머니가 남긴 비밀번호가 보인다!</div>'
+   +'<div class="cgrid '+(far?'far4':'')+'">'+order.map(function(i){ var d=CHAT[i];
+      return '<div class="ccard '+(far?'farc':'')+'"><div class="cday">'+d.day+'</div><div class="chatbox '+(far?'shape':'')+'">'+chatRows(d)+'</div></div>'; }).join('')+'</div>'
+   +'<div class="center mt">'+(far?'<button class="alt small" id="bShape">💬 대화 다시 크게 보기</button>'
+     :(farOpen()?'<button class="small" id="bShape">🔓 힌트 열림! 🔭 멀리서 보기'+(TEAM.farPaid?'':' <small>(섬유 −5)</small>')+'</button>'
+     :'<button class="alt small locked" id="bShape">🔒 멀리서 보기 <small>(자물쇠를 2번 틀리면 열림 · '+Math.min(2,holeWrong())+'/2)</small></button>'))+'</div>'; }
+function openClues(){ if(document.querySelector('.cluemodal')) return; var d=document.createElement('div'); d.className='modal cluemodal';
+  d.innerHTML='<div class="lbl box pad"><div class="stamp" style="right:10px;top:8px;font-size:13px">기밀</div><div class="k">CLUE · 내 화면에만 온 단서</div><div id="clueBody">'+cluesHtml(TEAM.round)+'</div><button class="wide mt" id="bClueX">닫기</button></div>';
+  document.body.appendChild(d); SFX.clue(); bindChat();
+  d.querySelector('#bClueX').onclick=function(){ d.remove(); }; d.onclick=function(e){ if(e.target===d) d.remove(); }; }
 function bindChat(){ var o=$('bClueOpen'), f=$('bFab'), bar=$('bClueBar'); if(o) o.onclick=openClues; if(f) f.onclick=openClues; if(bar) bar.onclick=function(e){ if(e.target===bar||e.target.closest('.ct')||e.target.closest('.ci')) openClues(); };
   function rer(){ var cb=$('clueBody'); if(cb){ cb.innerHTML=cluesHtml(TEAM.round); bindChat(); } }
   if($('bShape')) $('bShape').onclick=function(){ if(!LOCAL.chatShape && !farOpen()){ SFX.bad(); toast('🔒 아직 잠겨 있어! 날짜순으로 이어서 먼저 풀어 봐.<br>반짇고리 자물쇠를 2번 틀리면 열려.'); return; }
