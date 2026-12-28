@@ -1,3 +1,28 @@
+function ringHtml(){ var t=TEAM, r=t.round; return t.seats.map(function(s){ var os=objsOfSeat(t,s,r); var done=os.every(function(o){ return (t.prog[pkey(o,r)]||{}).done; });
+  return '<div class="seatchip '+(s===ME.seat?'me':'')+'">'+os.map(function(o){return OBJ[o].emoji;}).join('')+' '+s+' '+esc((t.players[s]||{}).name||'')+(done?'<span class="ok">✔</span>':'')+'</div>'; }).join(''); }
+function refreshHud(){ var t=TEAM; if($('ring')) $('ring').innerHTML=ringHtml();
+  var oc=$('objcard'); if(oc){ var g=t.gauge[LOCAL.tab]; var gb=q('.gauge',oc); gb.classList.toggle('low',g<=30); q('b',gb).style.width=Math.max(0,g)+'%'; $('gv').textContent=Math.max(0,g);
+    clawLevel(g); var m=moodOf(g); if(oc.dataset.m!==m){ oc.dataset.m=m; $('objart').innerHTML=objArt(LOCAL.tab,m,74); } }
+  var c=$('clues'); if(c){ var nh=clueBarHtml(t.round); if(c.dataset.h!==nh){ if(nh&&!c.dataset.h) SFX.clue(); c.innerHTML=nh; c.dataset.h=nh; bindChat(); } }
+  var cb=$('clueBody'); if(cb && LOCAL.farState!==undefined && farOpen()!==LOCAL.farState){ cb.innerHTML=cluesHtml(t.round); bindChat(); if(farOpen()){ SFX.hint(); toast('🔓 단톡방 힌트 [멀리서 보기]가 열렸다!'); } }
+  var mi=$('memlist'); if(mi) mi.innerHTML=memListHtml(); }
+function memListHtml(){ var ks=Object.keys(TEAM.memories||{}); if(!ks.length) return ''; return '<div class="memory">🧠 <b>모둠이 가진 기억</b><br>'+ks.map(function(k){return MEMORIES[k];}).join('<br>')+'</div>'; }
+function myClues(r){ var t=TEAM, mine=myObjs();
+  return CLUES.filter(function(c){ if(c.round!==r) return false; var host=clueHost(t,c); if(!host) return false; if(!clueActive(t,c)) return false; return t.solo?(c.target===LOCAL.tab):(mine.indexOf(host)>=0); }); }
+/* 단서는 그 단서가 필요한 문제(need)를 지금 풀고 있을 때만 나타난다 */
+function clueActive(t,c){ var p=t.prog[pkey(c.target,c.round)]||{step:0,done:false}; if(p.done) return false; var st=SCN[c.target][c.round].steps[p.step]; return !!st && st.id===c.need; }
+function cluesHtml(r){ return myClues(r).map(function(c){
+    return '<div class="clue"><h4>📎 '+c.title+'</h4><div class="use">🎯 쓰는 곳: <b>'+c.use+'</b></div><div class="why">'+(TEAM.solo?'지금 풀고 있는 문제의 단서야!':'이 단서는 <b>네 화면에만</b> 보여! 지금 '+OBJ[c.target].name+'을(를) 맡은 친구가 이 문제에서 막혀 있어. 보여 주거나 읽어 줘!')+'</div>'+(c.chat?chatHtml():c.html)+'</div>'; }).join(''); }
+function clueBarHtml(r){ var cs=myClues(r); if(!cs.length) return '';
+  return '<div class="cluebar pop" id="bClueBar"><span class="ci">📎</span><div class="ct"><b>단서 도착! '+(TEAM.solo?'':'· 내 화면에만 보여')+'</b><small>'+cs.map(function(c){return c.title;}).join(' · ')+'</small></div><button class="small" id="bClueOpen">열어 보기</button></div>'
+   +'<button class="fab" id="bFab">📎 단서<i>'+cs.length+'</i></button>'; }
+function chatRows(d){ return d.rows.map(function(row){ var p=row[0], ms=row[1], cells;
+      if(p==='111') cells=['<div class="bub '+ms[0][0]+' w3">'+esc(ms[0][1])+'</div>'];
+      else if(p==='110') cells=['<div class="bub '+ms[0][0]+' w2">'+esc(ms[0][1])+'</div>'];
+      else if(p==='100') cells=['<div class="bub '+ms[0][0]+' w1 c1">'+esc(ms[0][1])+'</div>'];
+      else if(p==='001') cells=['<div class="bub '+ms[0][0]+' w1 c3">'+esc(ms[0][1])+'</div>'];
+      else cells=['<div class="bub L w1 c1">'+esc(ms[0][1])+'</div>','<div class="bub R w1 c3">'+esc(ms[1][1])+'</div>'];
+      return '<div class="crow">'+cells.join('')+'</div>'; }).join(''); }
 function holeWrong(){ var n=0, st=(TEAM&&TEAM.stats)||{}; Object.keys(st).forEach(function(k){ n+=((st[k].mist||{})['shirt-hole']||0); }); return n; }
 function farOpen(){ return holeWrong()>=2; }
 function chatOrder(){ if(!LOCAL.chatOrder){ var o; do{ o=shuffle([0,1,2,3]); }while(o.join('')==='0123'); LOCAL.chatOrder=o; } return LOCAL.chatOrder; }
@@ -140,12 +165,13 @@ function viewFinal(){ var t=TEAM; if(!LOCAL.finalSeen){ if($('bN')) return; clea
    +'<p class="mt" style="line-height:1.6">'+(t.solo?'마지막 단어를 눌러 경로를 바꿔라!':'네 화면의 글자는 아래 하나. <b class="ju">자리 '+t.seats[0]+'부터 시계 방향으로</b> 한 명씩, 10초 안에 이어서 눌러!')+'</p>'
    +'<div class="press '+(mineDone?'done ':'')+(rise?'rise':'')+'" id="pressBox"><div class="piston"><div class="rod"></div><div class="plate"></div></div><div class="spark">✦</div>'
    +'<div class="housing"><button id="bPress" class="bigbtn" aria-label="'+my+' 누르기" '+(mineDone?'disabled':'')+'><span style="font-size:'+({1:50,2:40,3:32,4:27}[my.length]||27)+'px">'+(mineDone?'✔':my)+'</span></button></div><div class="plab">'+(mineDone?'눌렀다! 다음 친구 차례':'▲ 빨간 스위치를 꾹 눌러 압착! ▲')+'</div></div>'
-   +(!t.solo?'<p class="muted mt" style="font-size:13px">지금 차례: 자리 '+(t.seats[pr.length]||'-')+'</p>':'')+'<p class="marker mt" style="font-size:17px">"도망치지 마. 이번엔… 몸을 맡겨."</p></div></div>';
+   +(!t.solo?'<p class="muted mt" style="font-size:13px">지금 차례: 자리 '+(function(){ var k=pr.length, aw=t.away||{}; while(k<t.n&&aw[t.seats[k]]!=null) k++; return t.seats[k]||'-'; })()+(presentSeats(t).length<t.n?' · 빠진 자리 글자는 자동으로 눌려요':'')+'</p>':'')+'<p class="marker mt" style="font-size:17px">"도망치지 마. 이번엔… 몸을 맡겨."</p></div></div>';
   $('bPress').onclick=function(){ if(LOCAL.pressing) return; LOCAL.pressing=true; var pb=$('pressBox'); pb.classList.add('slam'); document.body.classList.add('quake'); SFX.press(); setTimeout(function(){ document.body.classList.remove('quake'); },500);
     setTimeout(function(){ LOCAL.pressing=false; var res=null; S.updateTeam(ME.cls,ME.team,function(tt){ if(!tt||tt.status!=='final') return undefined; var f=tt.final||{presses:[],last:0}, now=Date.now();
-      if(f.presses.length && now-f.last>10000){ f.presses=[]; res='time'; }
+      var aw=tt.away||{}; function skipAway(){ while(f.presses.length<tt.n && aw[tt.seats[f.presses.length]]!=null) f.presses.push(tt.seats[f.presses.length]); }
+      if(f.presses.length && now-f.last>10000){ f.presses=[]; res='time'; } skipAway();
       if(tt.seats[f.presses.length]!==ME.seat){ f.presses=[]; f.last=0; tt.final=f; res='order'; return tt; }
-      f.presses.push(ME.seat); f.last=now; tt.final=f; if(f.presses.length>=tt.n){ tt.status='done'; tt.end=now; tt._ev={text:'✨ '+tt.id+'모둠 LOOP 성공! 쓰레기산에서 탈출했다', kind:'done'}; } return tt; })
+      f.presses.push(ME.seat); skipAway(); f.last=now; tt.final=f; if(f.presses.length>=tt.n){ tt.status='done'; tt.end=now; tt._ev={text:'✨ '+tt.id+'모둠 LOOP 성공! 쓰레기산에서 탈출했다', kind:'done'}; } return tt; })
     .then(function(tt){ flushEv(ME.cls,tt); if(res==='order'){ sNo(); toast('순서가 틀렸어! 자리 '+tt.seats[0]+'부터 다시'); } else if(res==='time') toast('10초가 지나 처음부터 다시!'); else { SFX.key(pr.length); } }); },550); }; }
 function railHtml(p){ var deg=-28+56*Math.min(1,p);
   return '<div class="rail"><div class="trk up"><span>🔥 소각로</span><b>LINE</b></div><div class="trk dn"><span>♻️ 재생 공장</span><b>LOOP</b></div>'
@@ -352,7 +378,7 @@ function viewTV(){ var cls=qs('tv'); if(!cls){ askBox({title:'📺 교실 TV', m
     var icons=[]; teams.forEach(function(t){ if(t.status!=='done') (t.deathLog||[]).forEach(function(d){ icons.push(d.obj); }); });
     var kg=icons.length*7, rows=[], k=0, w=2*Math.ceil(Math.sqrt(icons.length||1))-1; while(k<icons.length){ rows.push(icons.slice(k,k+w)); k+=w; if(w>1) w-=2; } var hillH=Math.min(330,30+rows.length*44);
     var now=Date.now(), allTeamsDone=teams.length && teams.every(function(t){return t.status==='done';});
-    var pending=[]; teams.forEach(function(t){ (t.seats||[]).forEach(function(s){ var nm=((t.players||{})[s]||{}).name||s; if(!(t.refl||{})[s]) pending.push(nm+' (다짐)'); var bl=(t.blive||{})[s]; if(bl && now-bl<180000) pending.push(nm+' (보너스 중)'); }); });
+    var pending=[]; teams.forEach(function(t){ presentSeats(t).forEach(function(s){ var nm=((t.players||{})[s]||{}).name||s; if(!(t.refl||{})[s]) pending.push(nm+' (다짐)'); var bl=(t.blive||{})[s]; if(bl && now-bl<180000) pending.push(nm+' (보너스 중)'); }); });
     var allDone=allTeamsDone && !pending.length;
     $app.innerHTML='<div class="tvwrap">'+TAPE+'<div class="tvhead"><div><div class="k">TAG: 버려지기 전에 · 교실 상황판</div><h1>우리 반 쓰레기산 · '+esc(cls)+'</h1></div><div class="ju" style="font-size:20px">탈출 '+teams.filter(function(t){return t.status==='done';}).length+' / '+teams.length+' 모둠</div></div>'
      +'<div class="tvgrid"><div class="lbl mountain"><div class="kg">'+kg+'<small>kg</small></div><div class="ju muted" style="position:absolute;left:24px;top:96px;font-size:14px">물건이 반송될 때마다 산이 높아진다 · 모둠이 탈출하면 그 모둠의 쓰레기가 사라진다</div>'
@@ -366,41 +392,4 @@ function viewTV(){ var cls=qs('tv'); if(!cls){ askBox({title:'📺 교실 TV', m
      +(allDone?'<div class="classend">'+TAPE+'<div class="letter" style="font-size:130px">LOOP</div><h1 style="margin-top:10px;font-size:46px">우리 반 쓰레기산 0kg</h1><p class="ju" style="font-size:20px;margin-top:10px">사진작가가 다시 찍은 사진: 쓰레기 더미가 있던 자리에 다시 태어난 물건들</p><div class="cast">'+sticker('pet','happy',90)+sticker('shirt','happy',100)+sticker('chair','happy',94)+sticker('apple','happy',88)+'</div>'+(function(){ var lb=roomBonus(room).slice(0,5); return lb.length?'<div class="lbl board endboard"><h3>🏆 보너스 슛 최종 TOP 5</h3>'+lb.map(function(x,i){ return '<div class="brow"><b>'+['🥇','🥈','🥉','4','5'][i]+'</b><span>'+esc(x.name)+' <small>'+esc(x.team)+'</small></span><em>'+x.score+'점</em></div>'; }).join('')+'</div>':''; })()+'</div>'
      :(allTeamsDone?'<div class="lbl waitend">✨ 모든 모둠 탈출 완료! 마지막 장면은 모두가 다짐을 보내고 보너스 게임을 마치면 열려요. <small>남은 친구: '+pending.slice(0,12).map(esc).join(', ')+(pending.length>12?' 외 '+(pending.length-12)+'명':'')+'</small></div>':''));
     var newest=(room.events||[]).length?room.events[room.events.length-1].ts:0; if(newest>last){ if(last) tone([330,440],.08); last=newest; } } }
-
-/* ============================== 교사 ============================== */
-function stepLabel(id){ var o=id.split('-')[0]; var all={}; Object.keys(SCN).forEach(function(ob){ SCN[ob].forEach(function(sc,r){ sc.steps.forEach(function(st){ if(st.id) all[st.id]='R'+(r+1)+' '+sc.place+' · '+({lens:'돋보기',pipes:'파이프',route:'지도 경로',scale:'저울',trade:'물물교환',flash:'손전등',lights:'멀티탭',slide:'냉장고 슬라이드',scratch:'문지르기',pieces:'조각 맞추기',disasm:'분해',word:'영문 자물쇠',num:'숫자 자물쇠',order:'순서',choice:'선택',multi:'고르기',gate:'기억'}[st.type]||st.type); }); }); }); return (OBJ[o]?OBJ[o].emoji+' ':'')+(all[id]||id); }
-function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')==='1'; }catch(e){}
-  if(!ok){ askBox({title:'🔒 교사 대시보드', msg:'교사 비밀번호를 입력하세요', input:'password', noCancel:true, check:function(v){ return v===CONFIG.teacherPin?'':'비밀번호가 틀렸어요'; }, cb:function(){ try{ sessionStorage.setItem('tag_t','1'); }catch(e){} LOCAL.tOk=true; viewTeacher(); }}); if(!LOCAL.tOk) return; }
-  var cls=qs('teacher'); if(!cls){ askBox({title:'반 코드', input:'text', ph:'1-3', noCancel:true, cb:function(v){ history.replaceState(null,'','?teacher='+encodeURIComponent(v)); viewTeacher(); }}); return; }
-  LOCAL.dashCls=cls; LOCAL.dashTab=LOCAL.dashTab||'live'; stopWatch();
-  LOCAL.dashFn=function(all){ LOCAL.allRooms=all; if(LOCAL.dashTab!=='live'){ dashStale(); return; } var room=all[cls]||{teams:{},events:[]}; var teams=Object.keys(room.teams).map(function(k){return room.teams[k];}).sort(function(a,b){ return (a.solo?1:0)-(b.solo?1:0) || ((+a.id||0)-(+b.id||0)); });
-    var mist={}, memos=[];
-    teams.forEach(function(t){ Object.keys(t.stats||{}).forEach(function(s){ var m=t.stats[s].mist||{}; Object.keys(m).forEach(function(k){ mist[k]=(mist[k]||0)+m[k]; }); });
-      Object.keys(t.memos||{}).forEach(function(k){ memos.push(t.id+'모둠 · '+OBJ[k.split('_')[0]].emoji+' R'+(+k.split('_')[1]+1)+' · '+t.memos[k].from+': '+t.memos[k].text); }); });
-    var refls=[]; teams.forEach(function(t){ Object.keys(t.refl||{}).forEach(function(s){ var r=t.refl[s]; refls.push({team:t.solo?'개인':t.id+'모둠', name:r.name||((t.players[s]||{}).name)||s, learn:r.learn, realize:r.realize, act:r.act, at:r.at}); }); });
-    LOCAL.refls=refls;
-    var done=teams.filter(function(t){return t.status==='done';}), deaths=teams.reduce(function(a,t){return a+(t.deaths||0);},0);
-    $app.innerHTML='<div class="wrap wide-wrap">'+TAPE+'<div class="hud" style="display:flex;align-items:center"><h2>👩‍🏫 교사 대시보드 · '+esc(cls)+'</h2><span class="k" style="margin-left:auto">'+(S.mode==='local'?'로컬 테스트 모드':'Firebase 실시간')+' · TV 화면: ?tv='+esc(cls)+'</span></div>'+dashTabs(cls)
-     +'<div class="kpis"><div class="lbl">참여 모둠/개인<b>'+teams.length+'</b></div><div class="lbl">탈출<b>'+done.length+'</b></div><div class="lbl">총 반송(죽음)<b>'+deaths+'</b></div><div class="lbl">인수인계 메모<b>'+memos.length+'</b></div><div class="lbl">다짐 제출<b>'+refls.length+'</b></div></div>'
-     +'<div class="lbl tblwrap"><table><thead><tr><th>모둠</th><th>인원 → 물건</th><th>상태</th><th>자리별 (지금 맡은 물건 · 완료)</th><th>반송</th><th>오답/힌트</th><th>시간</th><th>조작</th></tr></thead><tbody>'
-     +(teams.length?teams.map(function(t){ var r=t.round||0, tm=t.start?fmt(((t.end||Date.now())-t.start)/1000):'-', w=0, h=0; Object.keys(t.stats||{}).forEach(function(s){ w+=t.stats[s].wrong; h+=t.stats[s].hints; });
-        var seatCells=SEATS.filter(function(s){return t.players[s];}).map(function(s){ var os=t.status==='play'?objsOfSeat(t,s,r):[]; var d=os.length&&os.every(function(o){return (t.prog[pkey(o,r)]||{}).done;}); return s+' '+esc(t.players[s].name)+' '+os.map(function(o){return OBJ[o].emoji;}).join('')+(d?' ✔':''); }).join('<br>');
-        var st=t.status==='play'?'R'+(r+1)+' '+ROUNDS[r].name:t.status==='final'?'최종 LOOP':t.status==='done'?'✨ 탈출':'대기';
-        return '<tr><td>'+esc(t.solo?('개인 '+t.players.A.name):t.id)+'</td><td>'+(t.solo?1:(t.n||Object.keys(t.players).length))+'명 → '+(t.objs||[]).map(function(o){return OBJ[o].emoji;}).join('')+'</td><td>'+st+'</td><td class="l">'+seatCells+'</td><td>'+(t.deaths||0)+'</td><td>'+w+' / '+h+'</td><td>'+tm+'</td>'
-         +'<td>'+(t.status==='lobby'?'<button class="small" data-act="start" data-id="'+esc(t.id)+'">출발</button> ':'')+(t.status==='play'?'<button class="small alt" data-act="skip" data-id="'+esc(t.id)+'">다음 라운드</button> ':'')+'<button class="small red" data-act="del" data-id="'+esc(t.id)+'">삭제</button></td></tr>'; }).join(''):'<tr><td colspan="8" class="muted" style="padding:30px">아직 입장한 모둠이 없어요. 학생들에게 반 코드 <b>'+esc(cls)+'</b>를 알려 주세요.</td></tr>')
-     +'</tbody></table></div>'
-     +'<div class="row mt2" style="align-items:flex-start"><div class="lbl pad"><h3>❌ 많이 틀린 퍼즐</h3><div class="mt" style="font-size:14px;line-height:1.8">'+(Object.keys(mist).sort(function(a,b){return mist[b]-mist[a];}).slice(0,8).map(function(k){ return '<div>'+esc(stepLabel(k))+' — <b>'+mist[k]+'</b>회</div>'; }).join('')||'<span class="muted">아직 없음</span>')+'</div></div>'
-     +'<div class="lbl pad"><h3>📝 인수인계 메모</h3><div class="mt" style="font-size:13px;line-height:1.7;max-height:260px;overflow:auto">'+(memos.map(function(m){return '<div>'+esc(m)+'</div>';}).join('')||'<span class="muted">아직 없음</span>')+'</div></div></div>'
-     +'<div class="lbl pad mt2"><div style="display:flex;align-items:center;gap:10px"><h3>✊ 학생 다짐 (알게 된 점 · 깨달은 점 · 실천할 점)</h3><button class="small alt" id="bReflCsv" style="margin-left:auto">⬇ CSV 내려받기</button></div>'
-     +(refls.length?'<div class="tblwrap mt"><table class="refltbl"><thead><tr><th>모둠</th><th>이름</th><th>📘 알게 된 점</th><th>💡 깨달은 점</th><th>✊ 실천할 점</th></tr></thead><tbody>'+refls.map(function(r){ return '<tr><td>'+esc(r.team)+'</td><td>'+esc(r.name)+'</td><td class="l">'+esc(r.learn)+'</td><td class="l">'+esc(r.realize)+'</td><td class="l">'+esc(r.act)+'</td></tr>'; }).join('')+'</tbody></table></div>':'<p class="muted mt">탈출한 학생이 다짐을 보내면 여기에 모여요.</p>')+'</div>'
-     +'<div class="foot"><span class="ju" style="font-size:12px">인원이 2~4명이면 물건 수가 자동으로 2~4개 (2명: 🥤👕 · 3명: 🥤👕🪑 · 4명: 🥤👕🪑🍎)</span><button class="small red" id="bClear">이 반 기록 전체 삭제</button></div></div>';
-    qa('[data-act]').forEach(function(b){ b.onclick=function(){ var id=b.dataset.id, a=b.dataset.act;
-      if(a==='start') S.updateTeam(cls,id,startTeam).then(function(t){ flushEv(cls,t); });
-      if(a==='del') askBox({title:id+' 기록을 삭제할까요?', ok:'삭제', cb:function(){ S.updateTeam(cls,id,function(){ return null; }); }});
-      if(a==='skip') askBox({title:'현재 라운드를 넘길까요?', msg:'모든 물건을 완료 처리해요', ok:'넘기기', cb:function(){ S.updateTeam(cls,id,function(t){ if(!t||t.status!=='play') return undefined; var r=t.round; t.objs.forEach(function(o){ t.prog[pkey(o,r)]={step:99,done:true}; if(r<3&&!t.memos[pkey(o,r)]) t.memos[pkey(o,r)]={from:'선생님',text:'(선생님이 라운드를 넘겼어요)'}; }); return tryAdvance(t); }).then(function(t){ flushEv(cls,t); }); }}); }; });
-    $('bReflCsv').onclick=function(){ var rows=[['반','모둠','이름','알게 된 점','깨달은 점','실천할 점','제출 시각']].concat((LOCAL.refls||[]).map(function(r){ return [cls,r.team,r.name,r.learn,r.realize,r.act,r.at?new Date(r.at).toLocaleString('ko-KR'):'']; }));
-      var csv='\ufeff'+rows.map(function(r){ return r.map(function(x){ return '"'+String(x==null?'':x).replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
-      var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='TAG_다짐_'+cls+'.csv'; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },500); };
-    $('bClear').onclick=function(){ askBox({title:cls+' 반의 기록을 모두 삭제할까요?', ok:'전체 삭제', cb:function(){ S.clearRoom(cls); }}); }; bindDashTabs(); };
-  unsub=S.watchAll(LOCAL.dashFn); }
 
