@@ -359,6 +359,7 @@ function enterTeam(){ saveMe(); stopWatch(); LOCAL={shown:{}, tab:null, stepKey:
   clearTimeout(window.__loadTO); window.__loadTO=setTimeout(function(){ if(ME===my && !LOCAL.teamLoaded && !TEAM) viewLobby(); },8000);
   clearInterval(window.__pingT); function ping(){ if(ME&&ME.seat&&ME.team&&!ME.solo&&S.ping) S.ping(ME.cls,ME.team,ME.seat); } window.__pingT=setInterval(ping,45000); setTimeout(ping,3000); }
 function route(){ var t=TEAM;
+  if(t && t.moved && ME && ME.seat && t.moved[ME.seat] && t.moved[ME.seat].name===ME.name && !ME.solo){ var mv=t.moved[ME.seat]; if(!(mv.cls===ME.cls&&String(mv.team)===String(ME.team))){ ME={cls:mv.cls, team:String(mv.team), seat:mv.seat, name:mv.name, solo:false}; saveMe(); document.querySelectorAll('.modal').forEach(function(m){ m.remove(); }); enterTeam(); setTimeout(function(){ toast('📦 선생님이 <b>'+esc(mv.cls.replace('-','학년 '))+'반 '+esc(mv.team)+'모둠 '+esc(mv.seat)+' 자리</b>로 옮겨 줬어요'); },500); return; } }
   if(!t || t.status==='lobby' || !ME.seat || !t.players[ME.seat]) return viewLobby();
   if(t.status==='play') return viewPlay(); if(t.status==='final') return viewFinal(); if(t.status==='done') return viewTrue(); }
 
@@ -398,7 +399,7 @@ function viewLobby(){ var t=TEAM||{players:{},status:'lobby'};
         S.updateTeam(ME.cls,ME.team,function(tt){ if(!tt||!tt.players[s]) return undefined; SEATS.forEach(function(x){ if(x!==s&&tt.players[x]&&tt.players[x].name===ME.name) delete tt.players[x]; }); return tt; })
         .then(function(tt){ if(tt&&tt.players[s]){ ME.seat=s; ME.name=tt.players[s].name; saveMe(); toast('↩ 내 자리로 돌아왔어요'); route(); } }); }}); return; }
     S.updateTeam(ME.cls,ME.team,function(tt){ tt=tt||newTeam(ME.team,ME.cls,false); if(tt.status!=='lobby') return undefined; if(tt.players[s] && tt.players[s].name!==ME.name) return undefined;
-      SEATS.forEach(function(x){ if(tt.players[x]&&tt.players[x].name===ME.name&&x!==s) delete tt.players[x]; }); tt.players[s]={name:ME.name}; return tt; })
+      SEATS.forEach(function(x){ if(tt.players[x]&&tt.players[x].name===ME.name&&x!==s) delete tt.players[x]; }); tt.players[s]={name:ME.name}; if(tt.moved) delete tt.moved[s]; return tt; })
     .then(function(tt){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); if(tt&&tt.players[s]&&tt.players[s].name===ME.name){ ME.seat=s; LOCAL.seatOkAt=Date.now(); saveMe(); route(); } else toast('이미 다른 친구가 앉은 자리예요'); },
       function(){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 친구들이 동시에 눌러서 밀렸어요. 한 번 더 눌러 주세요'); }); LOCAL.seatBusy=Date.now(); b.classList.add('busy');
     clearTimeout(LOCAL.seatTO); LOCAL.seatTO=setTimeout(function(){ if(!LOCAL.seatBusy) return; LOCAL.seatBusy=0; qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 서버 응답이 없어요. 와이파이를 확인하고 다시 눌러 주세요'); },7000); }; });
