@@ -86,9 +86,9 @@ var FireStore = {
   mode:'firebase', db:null,
   init:function(){ var v='10.12.2', self=this;
     function load(s){ return new Promise(function(res,rej){ var e=document.createElement('script'); e.src=s; e.onload=res; e.onerror=rej; document.head.appendChild(e); }); }
-    return load('https://www.gstatic.com/firebasejs/'+v+'/firebase-app-compat.js')
-      .then(function(){ return load('https://www.gstatic.com/firebasejs/'+v+'/firebase-firestore-compat.js'); })
-      .then(function(){ firebase.initializeApp(CONFIG.firebase); self.db=firebase.firestore(); }); },
+    return (window.firebase&&firebase.initializeApp?Promise.resolve():load('https://www.gstatic.com/firebasejs/'+v+'/firebase-app-compat.js'))
+      .then(function(){ return (window.firebase&&firebase.firestore)?null:load('https://www.gstatic.com/firebasejs/'+v+'/firebase-firestore-compat.js'); })
+      .then(function(){ if(!firebase.apps.length) firebase.initializeApp(CONFIG.firebase); self.db=firebase.firestore(); }); },
   roomRef:function(cls){ return this.db.collection(CONFIG.collection).doc(cls); },
   teamRef:function(cls,id){ return this.roomRef(cls).collection('teams').doc(String(id)); },
   updateTeam:function(cls,id,fn){ var ref=this.teamRef(cls,id);
@@ -305,9 +305,13 @@ function bindFooter(){ var f=$('sitefoot'); if(!f) return;
   $('bTerms').onclick=function(e){ e.preventDefault(); termsBox('terms'); };
   $('bPrivacy').onclick=function(e){ e.preventDefault(); termsBox('privacy'); };
   if(hasQ('tv')) f.style.display='none'; }
+
+function offlineHtml(){ return window.FB_FAIL?'<div class="offbar"><b>📶 이 태블릿만 서버에 연결되지 않았어요</b><span>지금은 모둠 친구들과 연결이 안 돼요. 와이파이를 확인하고 다시 연결해 주세요.</span><button id="bReconn">🔄 다시 연결하기</button></div>':''; }
+function bindOffline(){ var b=$('bReconn'); if(b) b.onclick=function(){ location.reload(); }; }
+function offlineGate(){ if(!window.FB_FAIL) return false; askBox({title:'📶 서버에 연결되지 않았어요', msg:'이 태블릿은 지금 <b>모둠 친구들과 연결이 안 돼요.</b><br>이대로 들어가면 친구 화면에 내가 안 보여요.<br><br>와이파이를 확인하고 <b>다시 연결하기</b>를 눌러 주세요.<br><small class="muted">계속 안 되면 선생님께 말해 주세요. 혼자 하기는 지금도 할 수 있어요.</small>', ok:'🔄 다시 연결하기', cb:function(){ location.reload(); }}); return true; }
 function viewHome(){
   stopWatch(); claw(); clawLevel(null); vignette(false); var saved=loadMe();
-  $app.innerHTML='<div class="wrap home">'+TAPE
+  $app.innerHTML='<div class="wrap home">'+TAPE+offlineHtml()
    +'<div class="hgrid"><div class="hero"><div class="wow"><span>택배</span> <span>왔숑!!</span></div>'
    +'<div class="title-tag"><b>TAG</b><span>버려지기 전에</span></div>'
    +'<div class="cast">'+sticker('pet','normal',70)+sticker('shirt','happy',78)+sticker('chair','worried',72)+sticker('apple','normal',68)+'</div></div>'
@@ -316,7 +320,7 @@ function viewHome(){
    +'<div class="pad"><div class="barcode"></div><div class="row mt"><button id="bGroup">👥 모둠 릴레이</button><button class="alt" id="bSolo">🙋 혼자 하기</button></div>'
    +'<div class="center mt"><a href="#" class="replay" id="bReplay">🎬 오프닝 다시 보기</a></div>'
    +(saved?'<button class="alt wide mt" id="bResume">↩ 이어서 하기 ('+esc(saved.cls)+' '+(saved.solo?'혼자':esc(saved.team)+'모둠')+')</button>':'')+'</div></div></div></div>';
-  $('bReplay').onclick=function(e){ e.preventDefault(); playIntro(); };
+  bindOffline(); $('bReplay').onclick=function(e){ e.preventDefault(); playIntro(); };
   $('bGroup').onclick=function(){ viewJoin(false); }; $('bSolo').onclick=function(){ viewJoin(true); };
   if(saved) $('bResume').onclick=function(){ ME=saved; enterTeam(); };
 }
@@ -336,7 +340,7 @@ function viewJoin(solo){
         var mine=Object.keys(ts).map(function(k){ return ts[k]; }).filter(function(t){ return t&&t.solo&&t.players&&t.players.A&&t.players.A.name===name&&t.status!=='done'; }).sort(function(a,b){ return (b.start||0)-(a.start||0); })[0];
         if(mine){ ME={cls:cls, team:mine.id, seat:'A', name:name, solo:true}; saveMe(); enterTeam(); setTimeout(function(){ toast('↩ 하던 곳에서 이어서 해요'); },500); } else fresh(); })
       .catch(function(){ if(!done){ done=true; clearTimeout(to); fresh(); } }); }
-    else { ME={cls:cls, team:$('iTeam').value, seat:null, name:name, solo:false}; saveMe(); enterTeam(); } };
+    else { if(offlineGate()) return; ME={cls:cls, team:$('iTeam').value, seat:null, name:name, solo:false}; saveMe(); enterTeam(); } };
 }
 function enterTeam(){ saveMe(); stopWatch(); LOCAL={shown:{}, tab:null, stepKey:null, finalSeen:false, pz:{}, timers:[]}; unsub=S.watchTeam(ME.cls, ME.team, function(t){ TEAM=t; route(); }); }
 function route(){ var t=TEAM;
@@ -362,22 +366,25 @@ function viewLobby(){ var t=TEAM||{players:{},status:'lobby'};
     $('bB').onclick=function(){ resetMe(false); }; return; }
   if(t.status==='lobby' && ME.seat && TEAM && !t.players[ME.seat]){ ME.seat=null; saveMe(); if(!LOCAL.seatLostT||Date.now()-LOCAL.seatLostT>4000){ LOCAL.seatLostT=Date.now(); setTimeout(function(){ toast('📶 친구와 동시에 눌러서 자리가 밀렸어요. 내 자리를 한 번 더 눌러 주세요'); },300); } }
   var pos={A:[145,34],B:[256,145],C:[145,256],D:[34,145]}; var cnt=SEATS.filter(function(s){return t.players[s];}).length; var objs=OBJ_BY_N[cnt]||[];
-  $app.innerHTML='<div class="wrap">'+TAPE+'<div class="lbl pad center pop"><div class="k">배송 대기 · 자리 배정</div><h2>'+esc(ME.cls)+' · '+esc(ME.team)+'모둠</h2>'
+  $app.innerHTML='<div class="wrap">'+TAPE+offlineHtml()+'<div class="lbl pad center pop"><div class="k">배송 대기 · 자리 배정</div><h2>'+esc(ME.cls)+' · '+esc(ME.team)+'모둠</h2>'
    +'<p class="muted" style="font-size:13px;margin-top:2px">실제로 <b>원으로</b> 앉고, 내 자리를 눌러 앉아요.</p>'
    +'<div class="ring"><div class="tbl">물건은 라운드마다<br>시계 방향으로<br>한 칸씩 이동</div>'
    +SEATS.map(function(s){ var p=t.players[s]; return '<button class="seat '+(p?'taken ':'')+(ME.seat===s?'mine':'')+'" data-s="'+s+'" style="left:'+pos[s][0]+'px;top:'+pos[s][1]+'px"><b>'+s+'</b>'+(p?esc(p.name):'빈 자리')+'</button>'; }).join('')
    +'</div><div class="ju" style="font-size:14px">'+cnt+'명 → 물건 '+objs.length+'개</div><div class="cast" style="margin:4px 0">'+objs.map(function(o){ return sticker(o,'normal',44); }).join('')+'</div>'
    +'<button class="wide mt" id="bStart" '+(ME.seat&&cnt>=2?'':'disabled')+'>🚚 모두 앉았으면 출발</button><p class="muted mt" style="font-size:12px">2~4명. 인원에 맞춰 물건 수가 정해져요.</p>'
    +'<button class="alt small mt" id="bReset">↩ 반·모둠을 잘못 넣었어요 (다시 접수)</button></div></div>';
-  $('bReset').onclick=function(){ askReset(true); };
-  qa('.seat').forEach(function(b){ b.onclick=function(){ if(LOCAL.seatBusy&&Date.now()-LOCAL.seatBusy<6000) return; var s=b.dataset.s, cur=t.players[s];
+  $('bReset').onclick=function(){ askReset(true); }; bindOffline();
+  qa('.seat').forEach(function(b){ b.onclick=function(){ if(offlineGate()) return; if(LOCAL.seatBusy&&Date.now()-LOCAL.seatBusy<6000) return; var s=b.dataset.s, cur=t.players[s];
+    var twin=SEATS.filter(function(x){ return x!==s && x!==ME.seat && t.players[x] && t.players[x].name===ME.name; })[0];
+    if(twin && !LOCAL.twinOk){ askBox({title:'🙋 같은 이름이 있어요', msg:'<b>'+esc(twin)+' 자리</b>에 이미 <b>'+esc(ME.name)+'</b>(이)가 앉아 있어요.<br>그게 너라면 자리를 옮기고, 다른 친구라면 이름을 바꿔 다시 접수해 줘.<br><small class="muted">예: '+esc(ME.name)+'2</small>', ok:'나야, 자리 옮길게', cancel:'다른 친구야', cb:function(){ LOCAL.twinOk=true; b.click(); LOCAL.twinOk=false; }, onCancel:function(){ askReset(true); }}); return; }
     if(cur && cur.name!==ME.name){ askBox({title:'↩ 내 자리인가요?', msg:'<b>'+esc(s)+' 자리</b>에 <b>'+esc(cur.name)+'</b>(이)가 앉아 있어요.<br>튕겨 나와서 다시 들어온 거라면 내 자리로 돌아가요.<br><small class="muted">다른 모둠에 잘못 들어온 거라면 취소하고 아래 [다시 접수]를 눌러요.</small>', ok:'내 자리예요', cb:function(){
         S.updateTeam(ME.cls,ME.team,function(tt){ if(!tt||!tt.players[s]) return undefined; SEATS.forEach(function(x){ if(x!==s&&tt.players[x]&&tt.players[x].name===ME.name) delete tt.players[x]; }); return tt; })
         .then(function(tt){ if(tt&&tt.players[s]){ ME.seat=s; ME.name=tt.players[s].name; saveMe(); toast('↩ 내 자리로 돌아왔어요'); route(); } }); }}); return; }
     S.updateTeam(ME.cls,ME.team,function(tt){ tt=tt||newTeam(ME.team,ME.cls,false); if(tt.status!=='lobby') return undefined; if(tt.players[s] && tt.players[s].name!==ME.name) return undefined;
       SEATS.forEach(function(x){ if(tt.players[x]&&tt.players[x].name===ME.name&&x!==s) delete tt.players[x]; }); tt.players[s]={name:ME.name}; return tt; })
-    .then(function(tt){ LOCAL.seatBusy=0; if(tt&&tt.players[s]&&tt.players[s].name===ME.name){ ME.seat=s; saveMe(); route(); } else toast('이미 다른 친구가 앉은 자리예요'); },
-      function(){ LOCAL.seatBusy=0; qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 친구들이 동시에 눌러서 밀렸어요. 한 번 더 눌러 주세요'); }); LOCAL.seatBusy=Date.now(); b.classList.add('busy'); }; });
+    .then(function(tt){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); if(tt&&tt.players[s]&&tt.players[s].name===ME.name){ ME.seat=s; saveMe(); route(); } else toast('이미 다른 친구가 앉은 자리예요'); },
+      function(){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 친구들이 동시에 눌러서 밀렸어요. 한 번 더 눌러 주세요'); }); LOCAL.seatBusy=Date.now(); b.classList.add('busy');
+    clearTimeout(LOCAL.seatTO); LOCAL.seatTO=setTimeout(function(){ if(!LOCAL.seatBusy) return; LOCAL.seatBusy=0; qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 서버 응답이 없어요. 와이파이를 확인하고 다시 눌러 주세요'); },7000); }; });
   $('bStart').onclick=function(){ S.updateTeam(ME.cls,ME.team,startTeam).then(function(tt){ flushEv(ME.cls,tt); }); };
 }
 
@@ -435,17 +442,3 @@ function chatRows(d){ return d.rows.map(function(row){ var p=row[0], ms=row[1], 
       else if(p==='001') cells=['<div class="bub '+ms[0][0]+' w1 c3">'+esc(ms[0][1])+'</div>'];
       else cells=['<div class="bub L w1 c1">'+esc(ms[0][1])+'</div>','<div class="bub R w1 c3">'+esc(ms[1][1])+'</div>'];
       return '<div class="crow">'+cells.join('')+'</div>'; }).join(''); }
-function holeWrong(){ var n=0, st=(TEAM&&TEAM.stats)||{}; Object.keys(st).forEach(function(k){ n+=((st[k].mist||{})['shirt-hole']||0); }); return n; }
-function farOpen(){ return holeWrong()>=2; }
-function chatOrder(){ if(!LOCAL.chatOrder){ var o; do{ o=shuffle([0,1,2,3]); }while(o.join('')==='0123'); LOCAL.chatOrder=o; } return LOCAL.chatOrder; }
-function chatHtml(){ var far=!!LOCAL.chatShape, order=chatOrder();
-  return '<div class="mission">📌 <b>진우 폰의 대화가 뒤죽박죽 섞였다.</b> 대화를 <b>날짜순으로 이어 보면</b> 할머니가 남긴 비밀번호가 보인다!</div>'
-   +'<div class="cgrid '+(far?'far4':'')+'">'+order.map(function(i){ var d=CHAT[i];
-      return '<div class="ccard '+(far?'farc':'')+'"><div class="cday">'+d.day+'</div><div class="chatbox '+(far?'shape':'')+'">'+chatRows(d)+'</div></div>'; }).join('')+'</div>'
-   +'<div class="center mt">'+(far?'<button class="alt small" id="bShape">💬 대화 다시 크게 보기</button>'
-     :(farOpen()?'<button class="small" id="bShape">🔓 힌트 열림! 🔭 멀리서 보기'+(TEAM.farPaid?'':' <small>(섬유 −5)</small>')+'</button>'
-     :'<button class="alt small locked" id="bShape">🔒 멀리서 보기 <small>(자물쇠를 2번 틀리면 열림 · '+Math.min(2,holeWrong())+'/2)</small></button>'))+'</div>'; }
-function openClues(){ if(document.querySelector('.cluemodal')) return; var d=document.createElement('div'); d.className='modal cluemodal';
-  d.innerHTML='<div class="lbl box pad"><div class="stamp" style="right:10px;top:8px;font-size:13px">기밀</div><div class="k">CLUE · 내 화면에만 온 단서</div><div id="clueBody">'+cluesHtml(TEAM.round)+'</div><button class="wide mt" id="bClueX">닫기</button></div>';
-  document.body.appendChild(d); SFX.clue(); bindChat();
-  d.querySelector('#bClueX').onclick=function(){ d.remove(); }; d.onclick=function(e){ if(e.target===d) d.remove(); }; }
