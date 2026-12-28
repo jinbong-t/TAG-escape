@@ -472,6 +472,7 @@ button.locked{opacity:.75;border-style:dashed}button.locked small{font-size:11px
 .helpsec h3{margin-bottom:8px}.helpol{padding-left:22px;line-height:1.9;font-size:15px}.helpol code{background:var(--label2);padding:1px 6px;border-radius:4px;font-size:13px;word-break:break-all}.helptbl td{font-size:14px;line-height:1.6;vertical-align:top}.helptbl td:first-child{width:30%}
 .clsrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.clsrow select{font-size:18px;padding:10px}.clsprev{margin-top:6px;font-size:14px}
 #findRes mark{background:var(--yellow);padding:0 2px}
+.waitstart{background:var(--label2);border:2.5px dashed var(--ink);border-radius:10px;padding:12px;font-family:'Jua';font-size:18px;line-height:1.5}.waitstart small{display:block;font-family:inherit;font-size:13px;color:var(--ink2);margin-top:2px}
 .hintbox{display:none;margin-top:12px;background:#e8f4ff;border:2.5px solid var(--ink);border-radius:6px;padding:10px 12px;font-size:15px;line-height:1.6;animation:pop .35s both}
 .hintbox.show{display:block}.hintbox b:first-child{display:block;font-family:'Jua';font-weight:400;color:#1f6fb8}
 .clawwarn{display:block;font-size:12.5px;margin-top:3px;color:var(--red);font-family:'Jua'}
@@ -588,5 +589,3 @@ td.l{text-align:left}
 .r-box .bill{top:40px}.r-box .made{font-size:15px;color:var(--green)}
 .r-box .i-stamp{animation-delay:calc(var(--tb) + .6s)}
 .r-title{top:300px}
-.r-title .wow{animation:slam .5s calc(var(--tb) + 2.4s) cubic-bezier(.3,1.7,.5,1) both;font-size:76px}
-.r-title .i-sub{animation:pop .6s calc(var(--tb) + 3s) both;font-family:'Gaegu';font-weight:700;font-size:23px}
