@@ -1,3 +1,4 @@
+.receipt .rh{font-family:'Black Han Sans';font-size:17px;text-align:center;border-bottom:2px dashed var(--ink);padding-bottom:6px;margin-bottom:4px}
 .receipt .rr{display:grid;grid-template-columns:62px 1fr;gap:6px;padding:5px 0;border-bottom:1px dotted #0003;line-height:1.45}.receipt .rr span{font-family:'Jua';color:var(--ink2)}.receipt .rr b{font-weight:400}
 .receipt .tot{border-bottom:none;border-top:2px solid var(--ink);margin-top:4px}.receipt .tot b{font-family:'Jua'}
 
