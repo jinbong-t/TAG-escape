@@ -164,6 +164,8 @@ function claw(mode){ var c=$('claw'); if(!c) return; clearTimeout(CLAW_T);
 function vignette(on){ $('vig').classList.toggle('on',!!on); }
 function typeInto(el,text){ if(!el) return; el.textContent=''; var i=0; var timer=setInterval(function(){ i+=2; el.textContent=text.slice(0,i); if(i>=text.length) clearInterval(timer); },22); el.onclick=function(){ clearInterval(timer); el.textContent=text; }; }
 function qs(k){ return new URLSearchParams(location.search).get(k); }
+var GRADES=[1,2,3], CLASS_MAX=12;
+function normCls(v){ v=String(v||'').trim().replace(/\s/g,''); var m=v.match(/^(\d)\s*(?:학년)?[-_.\/·]?\s*(\d{1,2})\s*반?$/); return m?(m[1]+'-'+(+m[2])):v; }
 function hasQ(k){ return new URLSearchParams(location.search).has(k); }
 function sticker(obj,mood,w){ return '<span class="sticker">'+objArt(obj,mood,w)+'</span>'; }
 function moodOf(g){ return g<=30?'scared':(g<=60?'worried':'normal'); }
@@ -331,10 +333,15 @@ function viewHome(){
 function viewJoin(solo){
   var teams=''; for(var i=1;i<=10;i++) teams+='<option>'+i+'</option>';
   $app.innerHTML='<div class="wrap">'+TAPE+'<div class="lbl pad pop"><div class="k">접수증</div><h2>'+(solo?'🙋 혼자 하기':'👥 모둠 릴레이')+'</h2>'
-   +'<label>반 코드 (예: 1-3)</label><input id="iCls" placeholder="1-3" maxlength="10">'+(solo?'':'<label>모둠</label><select id="iTeam">'+teams+'</select>')
+   +(function(){ var last=''; try{ last=localStorage.getItem('tag_lastcls')||''; }catch(e){} var lg=+(last.split('-')[0])||0, lc=+(last.split('-')[1])||0;
+      return '<label>우리 반</label><div class="clsrow"><select id="iGrade"><option value="">학년 선택</option>'+GRADES.map(function(g){ return '<option value="'+g+'"'+(g===lg?' selected':'')+'>'+g+'학년</option>'; }).join('')+'</select>'
+       +'<select id="iClassN"><option value="">반 선택</option>'+Array.from({length:CLASS_MAX},function(_,i){ return i+1; }).map(function(c){ return '<option value="'+c+'"'+(c===lc?' selected':'')+'>'+c+'반</option>'; }).join('')+'</select></div>'
+       +'<div class="clsprev" id="clsPrev"></div><input type="hidden" id="iCls">'; })()+(solo?'':'<label>모둠</label><select id="iTeam">'+teams+'</select>')
    +'<label>이름</label><input id="iName" placeholder="이름" maxlength="12"><div class="foot"><button class="alt" id="bBack">← 뒤로</button><button id="bGo">접수하기</button></div></div></div>';
   $('bBack').onclick=viewHome;
-  $('bGo').onclick=function(){ var cls=$('iCls').value.trim().replace(/\s/g,''), name=$('iName').value.trim();
+  function syncCls(){ var g=$('iGrade').value, c=$('iClassN').value; $('iCls').value=(g&&c)?g+'-'+c:''; $('clsPrev').innerHTML=(g&&c)?'📮 <b>'+g+'학년 '+c+'반</b>으로 들어가요':'<span class="muted">학년과 반을 골라 주세요</span>'; }
+  $('iGrade').onchange=syncCls; $('iClassN').onchange=syncCls; syncCls();
+  $('bGo').onclick=function(){ var cls=$('iCls').value.trim().replace(/\s/g,''), name=$('iName').value.trim(); if(cls){ try{ localStorage.setItem('tag_lastcls',cls); }catch(e){} }
     if(!cls||!name){ var c=q('.lbl'); c.classList.add('shake'); setTimeout(function(){ c.classList.remove('shake'); },400); return; }
     if(solo){ var bg=$('bGo'); bg.disabled=true;
       function fresh(){ var id='혼자-'+name+'-'+Math.random().toString(36).slice(2,6); ME={cls:cls, team:id, seat:'A', name:name, solo:true}; saveMe();
@@ -423,9 +430,3 @@ function viewPlay(){ var t=TEAM, r=t.round, mine=myObjs();
   if(p.done){ if(!t.solo) bindMemo(obj,r); if($('bNextObj')) $('bNextObj').onclick=function(){ LOCAL.tab=pending[0]; LOCAL.manualTab=false; LOCAL.stepKey=null; viewPlay(); }; }
   else bindStep(obj,r,p.step);
 }
-function hudHtml(obj){ var t=TEAM, r=t.round, g=t.gauge[obj], o=OBJ[obj];
-  var tr='<div class="track">'+ROUNDS.map(function(x,i){ return '<b class="'+(i<r?'on':(i===r?'now':''))+'">'+(i<r?'✓':(i===r?'●':i+1))+'</b>'; }).join('<i></i>')+'</div><div class="track-l">'+ROUNDS.map(function(x){return '<span>'+x.name+'</span>';}).join('')+'</div>';
-  var team = t.solo ? '' : '<div class="team" id="ring">'+ringHtml()+'</div>';
-  return '<div class="lbl hud" id="objcard" data-m="'+moodOf(g)+'"><div class="pic"><span class="sticker" id="objart">'+objArt(obj,moodOf(g),74)+'</span></div><div class="info"><div class="k">RECEIVER · 지금 나는</div><div class="nm">'+o.emoji+' '+o.name+'</div>'
-   +'<div class="gauge '+(g<=30?'low':'')+'"><b style="width:'+Math.max(0,g)+'%"></b></div><div class="gl"><span>'+o.gauge+'</span><span id="gv">'+Math.max(0,g)+'</span></div><div class="barcode" style="height:16px;margin-top:4px"></div>'
-   +'<div class="k" style="text-align:right;font-size:9px">TAG-'+esc(ME.cls)+'-'+esc(ME.seat)+' · '+(t.solo?'혼자':esc(t.id)+'모둠')+'</div></div><div class="stamp" style="right:8px;top:6px;font-size:13px">R'+(r+1)+' '+ROUNDS[r].name+'</div></div>'+tr+team; }
