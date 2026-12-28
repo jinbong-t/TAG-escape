@@ -1,3 +1,9 @@
+function hudHtml(obj){ var t=TEAM, r=t.round, g=t.gauge[obj], o=OBJ[obj];
+  var tr='<div class="track">'+ROUNDS.map(function(x,i){ return '<b class="'+(i<r?'on':(i===r?'now':''))+'">'+(i<r?'✓':(i===r?'●':i+1))+'</b>'; }).join('<i></i>')+'</div><div class="track-l">'+ROUNDS.map(function(x){return '<span>'+x.name+'</span>';}).join('')+'</div>';
+  var team = t.solo ? '' : '<div class="team" id="ring">'+ringHtml()+'</div>';
+  return '<div class="lbl hud" id="objcard" data-m="'+moodOf(g)+'"><div class="pic"><span class="sticker" id="objart">'+objArt(obj,moodOf(g),74)+'</span></div><div class="info"><div class="k">RECEIVER · 지금 나는</div><div class="nm">'+o.emoji+' '+o.name+'</div>'
+   +'<div class="gauge '+(g<=30?'low':'')+'"><b style="width:'+Math.max(0,g)+'%"></b></div><div class="gl"><span>'+o.gauge+'</span><span id="gv">'+Math.max(0,g)+'</span></div><div class="barcode" style="height:16px;margin-top:4px"></div>'
+   +'<div class="k" style="text-align:right;font-size:9px">TAG-'+esc(ME.cls)+'-'+esc(ME.seat)+' · '+(t.solo?'혼자':esc(t.id)+'모둠')+'</div></div><div class="stamp" style="right:8px;top:6px;font-size:13px">R'+(r+1)+' '+ROUNDS[r].name+'</div></div>'+tr+team; }
 function ringHtml(){ var t=TEAM, r=t.round; return t.seats.map(function(s){ var os=objsOfSeat(t,s,r); var done=os.every(function(o){ return (t.prog[pkey(o,r)]||{}).done; });
   return '<div class="seatchip '+(s===ME.seat?'me':'')+'">'+os.map(function(o){return OBJ[o].emoji;}).join('')+' '+s+' '+esc((t.players[s]||{}).name||'')+(done?'<span class="ok">✔</span>':'')+'</div>'; }).join(''); }
 function refreshHud(){ var t=TEAM; if($('ring')) $('ring').innerHTML=ringHtml();
@@ -370,7 +376,7 @@ function trueCard(quiet){ var t=TEAM; if(!quiet){ sWin(); setTimeout(function(){
   $('bHome').onclick=function(){ askBox({title:'처음 화면으로 갈까요?', ok:'처음으로', cb:function(){ try{localStorage.removeItem('tag_me_v2');}catch(e){} stopWatch(); viewHome(); }}); }; }
 
 /* ============================== TV ============================== */
-function viewTV(){ var cls=qs('tv'); if(!cls){ askBox({title:'📺 교실 TV', msg:'반 코드를 입력하세요', input:'text', ph:'1-3', noCancel:true, cb:function(v){ history.replaceState(null,'','?tv='+encodeURIComponent(v)); viewTV(); }}); return; }
+function viewTV(){ var cls=qs('tv'); if(cls) cls=normCls(cls); if(!cls){ askBox({title:'📺 교실 TV', msg:'반 코드를 입력하세요', input:'text', ph:'1-3', noCancel:true, cb:function(v){ history.replaceState(null,'','?tv='+encodeURIComponent(normCls(v))); viewTV(); }}); return; }
   var last=0;
   var tvRoom=null; if(LOCAL.tvTick) clearInterval(LOCAL.tvTick); LOCAL.tvTick=setInterval(function(){ if(tvRoom) tvRender(tvRoom); },20000);
   S.watchRoom(cls,function(room){ tvRoom=room; tvRender(room); });
