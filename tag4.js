@@ -48,10 +48,35 @@ function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')===
 
 /* ---------- 교사 대시보드: 탭 · 전체 반 · 개인별 평가 기록 ---------- */
 function dashTabs(cls){ var tb=LOCAL.dashTab||'live';
-  return '<div class="dtabs">'+[['live','📊 '+esc(cls)+' 반 현황'],['all','🏫 전체 반'],['eval','🧑‍🎓 개인별 평가 기록']].map(function(x){ return '<button class="'+(tb===x[0]?'sel':'alt')+'" data-tab="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'<button class="small" id="dStale" style="display:none">🔄 새 기록 반영</button></div>'; }
+  return '<div class="dtabs">'+[['live','📊 '+esc(cls)+' 반 현황'],['all','🏫 전체 반'],['eval','🧑‍🎓 개인별 평가 기록'],['help','📖 사용법']].map(function(x){ return '<button class="'+(tb===x[0]?'sel':'alt')+'" data-tab="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'<button class="small" id="dStale" style="display:none">🔄 새 기록 반영</button></div>'; }
 function bindDashTabs(){ qa('.dtabs [data-tab]').forEach(function(b){ b.onclick=function(){ LOCAL.dashTab=b.dataset.tab; renderDash(); }; }); if($('dStale')) $('dStale').onclick=function(){ renderDash(); }; }
 function dashStale(){ var b=$('dStale'); if(b && document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)){ b.style.display=''; return; } if(b){ b.style.display=''; } }
-function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); viewEval(); }
+function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); if(tb==='help') return viewHelp(); viewEval(); }
+
+function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathname;
+  function sec(t,b){ return '<div class="lbl pad mt2 helpsec"><h3>'+t+'</h3>'+b+'</div>'; }
+  var faq=[
+   ['자리(A·B·C·D)를 눌러도 반응이 없어요','학생 화면 위에 <b>빨간 띠(서버에 연결되지 않았어요)</b>나 <b>노란 띠(불러오는 중)</b>가 있는지 봐요. 있으면 <b>🔄 다시 연결하기</b>를 누르게 해요. 여러 명이 동시에 눌러 밀린 경우엔 한 번 더 누르면 돼요.'],
+   ['다른 반·모둠에 잘못 들어갔어요','학생 화면의 <b>↩ 반·모둠을 잘못 넣었어요 (다시 접수)</b> 버튼(대기실) 또는 맨 아래 <b>↩ 잘못 들어왔어요</b>(문제 화면)를 누르게 해요. 그 태블릿만 처음으로 돌아가요.'],
+   ['화면이 꺼지거나 튕겨 나왔어요','같은 <b>반 코드 · 모둠 번호 · 이름</b>으로 다시 접수하면 원래 자리로 들어가요. 새로고침만 해도 3시간 안이면 하던 곳으로 돌아가요.'],
+   ['대기실에서 한 자리가 멈춰 있어요','아래 <b>반 현황</b> 탭에서 그 자리의 <b>[비우기]</b>를 눌러요. 그 학생은 자리를 다시 누르면 돼요.'],
+   ['한 명이 못 들어와서 모둠이 못 풀어요','<b>2명 이상 앉았으면 먼저 출발</b>해도 돼요(인원에 맞춰 물건 수가 정해져요). 진행 중에 한 명이 빠졌다면 <b>[빼기]</b>를 눌러요. 그 학생 물건을 옆 자리 친구가 대신 맡고, 마지막 L·O·O·P에서 빠진 자리 글자는 자동으로 눌려요. 돌아오면 <b>[되돌리기]</b>.'],
+   ['같은 이름 학생이 둘이에요','앱이 "같은 이름이 있어요"라고 물어봐요. 다른 친구라면 <b>이름 뒤에 번호</b>(예: 민준2)를 붙여 다시 접수하게 해요.'],
+   ['모둠이 한 문제에서 너무 오래 막혀요','반 현황의 <b>[다음 라운드]</b>로 그 라운드를 넘길 수 있어요. 먼저 학생 화면의 <b>💡 힌트</b>나 <b>♻️ 신호</b>(단서가 친구 화면에 있을 때)를 눌러 보게 해요.'],
+   ['교실 TV 마지막 장면이 안 나와요','모든 모둠이 탈출하고, 모든 학생이 <b>다짐 택배</b>를 보내고, 보너스 게임 중인 학생이 없어야 열려요. TV 아래에 남은 학생 이름이 떠요. 빠진 학생은 기다리지 않아요.']
+  ];
+  var inner=sec('🧭 수업 순서 한눈에','<ol class="helpol"><li><b>수업 전</b> · 교실 TV에 <code>'+esc(base)+'?tv='+esc(cls)+'</code> 를 켜고, 이 대시보드를 열어 둬요. 학생 태블릿은 모두 <b>새로고침</b>.</li><li><b>입장</b> · 학생은 <b>👥 모둠 릴레이</b> → 반 코드 <b>'+esc(cls)+'</b> · 모둠 번호 · 이름 → 원으로 앉아 <b>내 자리(A~D)</b>를 눌러요. 2~4명이 앉으면 <b>🚚 출발</b>.</li><li><b>4라운드</b> · 생산 → 구매 → 사용 → 폐기. 라운드마다 메모를 남기고 물건이 옆 친구에게 넘어가요. 단서는 친구 화면에만 있으니 <b>태블릿은 넘기지 말고 말로</b>.</li><li><b>최종</b> · 크레인 게임 → 자리 순서대로 L·O·O·P 스위치 → 다시 태어난 물건들.</li><li><b>마무리</b> · 각자 <b>다짐 택배</b>를 보내요. 남는 시간엔 🏀 보너스 슛(선택). 모두 끝나면 TV에 마지막 장면.</li></ol>')
+   +sec('🆘 이럴 땐 이렇게','<div class="tblwrap"><table class="helptbl"><thead><tr><th>상황</th><th>해결</th></tr></thead><tbody>'+faq.map(function(f){ return '<tr><td class="l"><b>'+f[0]+'</b></td><td class="l">'+f[1]+'</td></tr>'; }).join('')+'</tbody></table></div>')
+   +sec('🎛️ 반 현황 탭 버튼','<div class="tblwrap"><table class="helptbl"><tbody>'
+     +'<tr><td class="l"><b>🟢 🟡 🔴</b></td><td class="l">학생 태블릿 활동 표시. 🟢 방금 · 🟡 2분 넘게 조용 · 🔴 5분 넘게 응답 없음(멈췄거나 꺼졌을 수 있음)</td></tr>'
+     +'<tr><td class="l"><b>[출발]</b></td><td class="l">대기 중인 모둠을 선생님이 대신 출발시켜요</td></tr>'
+     +'<tr><td class="l"><b>[비우기]</b></td><td class="l">대기 중 · 멈춘 자리나 잘못 앉은 자리를 비워요</td></tr>'
+     +'<tr><td class="l"><b>[빼기] / [되돌리기]</b></td><td class="l">진행 중 · 빠진 학생의 물건을 옆 친구가 대신 맡게 해요 / 다시 넣어요. 기록은 그대로 남아요</td></tr>'
+     +'<tr><td class="l"><b>[다음 라운드]</b></td><td class="l">진행 중 · 그 모둠의 현재 라운드를 모두 완료 처리해요(막혔을 때 비상용)</td></tr>'
+     +'<tr><td class="l"><b>[삭제]</b></td><td class="l">그 모둠 기록을 지워요. 되돌릴 수 없어요</td></tr>'
+     +'<tr><td class="l"><b>이 반 기록 전체 삭제</b></td><td class="l">학기 끝나고 정리할 때만. 되돌릴 수 없어요</td></tr></tbody></table></div>')
+   +sec('📝 수업 후','<ul class="helpol"><li><b>🧑‍🎓 개인별 평가 기록</b> 탭: 학생별 풀이 기록, 영역별 상·중·하, 다짐, 과세특 초안을 보고 CSV로 내려받아요.</li><li><b>🏫 전체 반</b> 탭: 여러 반 결과를 한 화면에서 비교해요.</li><li>학생 화면의 <b>📜 앞 문제 다시 보기</b>는 통과한 직전 문제 화면을 다시 보여 줘요(파이프·흙 글자 확인용).</li></ul>');
+  dashShell(inner); }
 function dashShell(inner){ var cls=LOCAL.dashCls; $app.innerHTML='<div class="wrap wide-wrap">'+TAPE+'<div class="hud" style="display:flex;align-items:center"><h2>👩‍🏫 교사 대시보드 · '+esc(cls)+'</h2><span class="k" style="margin-left:auto">'+(S.mode==='local'?'로컬 테스트 모드':'Firebase 실시간')+'</span></div>'+dashTabs(cls)+inner+'</div>'; bindDashTabs(); }
 function teamList(room){ return Object.keys((room||{}).teams||{}).map(function(k){ return room.teams[k]; }); }
 
