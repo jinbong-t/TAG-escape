@@ -22,6 +22,7 @@ function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')===
           var btn='';
           if(!t.solo && t.status==='lobby') btn=' <button class="mini-btn" data-act="kick" data-id="'+esc(t.id)+'" data-seat="'+s+'">비우기</button>';
           if(!t.solo && (t.status==='play'||t.status==='final')) btn=aw[s]!=null?' <button class="mini-btn" data-act="back" data-id="'+esc(t.id)+'" data-seat="'+s+'">되돌리기</button>':(presentSeats(t).length>1?' <button class="mini-btn warn" data-act="away" data-id="'+esc(t.id)+'" data-seat="'+s+'" data-name="'+esc(t.players[s].name)+'">빼기</button>':'');
+          if(!t.solo && t.status!=='done') btn+=' <button class="mini-btn" data-act="move" data-id="'+esc(t.id)+'" data-seat="'+s+'" data-name="'+esc(t.players[s].name)+'">옮기기</button>';
           return '<div class="seatline'+(aw[s]!=null?' away':'')+'">'+dot+' <b>'+s+'</b> '+esc(t.players[s].name)+' '+(aw[s]!=null?'<span class="muted">⏸ 빠짐 → '+esc(coverOf(t,s)||'-')+'가 대신</span>':os.map(function(o){return OBJ[o].emoji;}).join('')+(d?' ✔':''))+(agoTx&&aw[s]==null?' <small class="muted">'+agoTx+'</small>':'')+btn+'</div>'; }).join('');
         var st=t.status==='play'?'R'+(r+1)+' '+ROUNDS[r].name:t.status==='final'?'최종 LOOP':t.status==='done'?'✨ 탈출':'대기';
         return '<tr><td>'+esc(t.solo?('개인 '+t.players.A.name):t.id)+'</td><td>'+(t.solo?1:(t.n||Object.keys(t.players).length))+'명 → '+(t.objs||[]).map(function(o){return OBJ[o].emoji;}).join('')+'</td><td>'+st+'</td><td class="l">'+seatCells+'</td><td>'+(t.deaths||0)+'</td><td>'+w+' / '+h+'</td><td>'+tm+'</td>'
@@ -38,6 +39,7 @@ function viewTeacher(){ var ok=false; try{ ok=sessionStorage.getItem('tag_t')===
       if(a==='kick') askBox({title:id+'모둠 '+seat+' 자리를 비울까요?', msg:'화면이 멈췄거나 잘못 앉은 자리를 비워요.<br>그 학생은 다시 자리를 누르면 돼요.', ok:'비우기', cb:function(){ S.updateTeam(cls,id,function(t){ if(!t||t.status!=='lobby') return undefined; delete t.players[seat]; return t; }); }});
       if(a==='away') askBox({title:id+'모둠 '+seat+' '+(b.dataset.name||'')+' 빼기', msg:'접속이 끊기거나 들어오지 못한 학생을 빼요.<br>그 자리의 물건은 <b>옆 자리 친구가 대신</b> 맡아서 모둠이 계속 진행할 수 있어요.<br><small class="muted">기록은 그대로 남고, [되돌리기]로 다시 넣을 수 있어요.</small>', ok:'빼고 계속 진행', cb:function(){ S.updateTeam(cls,id,function(t){ if(!t||(t.status!=='play'&&t.status!=='final')) return undefined; t.away=t.away||{}; t.away[seat]=t.status==='final'?3:(t.round||0); if(presentSeats(t).length<1){ delete t.away[seat]; return undefined; } t._ev={text:'🤝 '+t.id+'모둠 '+seat+' 자리의 물건을 옆 친구가 대신 맡아요', kind:'round'}; return t; }).then(function(t){ flushEv(cls,t); }); }});
       if(a==='back') S.updateTeam(cls,id,function(t){ if(!t||!t.away) return undefined; delete t.away[seat]; return t; });
+      if(a==='move') moveBox(cls,id,seat,b.dataset.name||'');
       if(a==='del') askBox({title:id+' 기록을 삭제할까요?', ok:'삭제', cb:function(){ S.updateTeam(cls,id,function(){ return null; }); }});
       if(a==='skip') askBox({title:'현재 라운드를 넘길까요?', msg:'모든 물건을 완료 처리해요', ok:'넘기기', cb:function(){ S.updateTeam(cls,id,function(t){ if(!t||t.status!=='play') return undefined; var r=t.round; t.objs.forEach(function(o){ t.prog[pkey(o,r)]={step:99,done:true}; if(r<3&&!t.memos[pkey(o,r)]) t.memos[pkey(o,r)]={from:'선생님',text:'(선생님이 라운드를 넘겼어요)'}; }); return tryAdvance(t); }).then(function(t){ flushEv(cls,t); }); }}); }; });
     $('bReflCsv').onclick=function(){ var rows=[['반','모둠','이름','알게 된 점','깨달은 점','실천할 점','제출 시각']].concat((LOCAL.refls||[]).map(function(r){ return [cls,r.team,r.name,r.learn,r.realize,r.act,r.at?new Date(r.at).toLocaleString('ko-KR'):'']; }));
@@ -53,6 +55,27 @@ function bindDashTabs(){ qa('.dtabs [data-tab]').forEach(function(b){ b.onclick=
 function dashStale(){ var b=$('dStale'); if(b && document.activeElement && /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)){ b.style.display=''; return; } if(b){ b.style.display=''; } }
 function renderDash(){ var tb=LOCAL.dashTab||'live'; if(tb==='live') return LOCAL.dashFn(LOCAL.allRooms||{}); if(tb==='all') return viewAllRooms(); if(tb==='help') return viewHelp(); viewEval(); }
 
+
+/* 교사: 잘못 들어간 학생을 다른 학년·반·모둠으로 옮기기 (도착 모둠은 '대기' 상태여야 함) */
+function moveBox(cls,id,seat,name){ var d=document.createElement('div'); d.className='modal askm'; var g0=+(cls.split('-')[0])||1, c0=+(cls.split('-')[1])||1;
+  d.innerHTML='<div class="lbl box pad"><h3 style="font-size:21px">📦 '+esc(name)+' 옮기기</h3><p class="muted mt" style="font-size:14px;line-height:1.6">지금: '+esc(cls)+' · '+esc(id)+'모둠 · '+esc(seat)+' 자리</p>'
+   +'<label class="mt">옮길 곳</label><div class="clsrow" style="grid-template-columns:1fr 1fr 1fr"><select id="mvG">'+GRADES.map(function(g){ return '<option value="'+g+'"'+(g===g0?' selected':'')+'>'+g+'학년</option>'; }).join('')+'</select><select id="mvC">'+Array.from({length:CLASS_MAX},function(_,i){ return i+1; }).map(function(c){ return '<option value="'+c+'"'+(c===c0?' selected':'')+'>'+c+'반</option>'; }).join('')+'</select><select id="mvT">'+Array.from({length:10},function(_,i){ return i+1; }).map(function(t){ return '<option value="'+t+'">'+t+'모둠</option>'; }).join('')+'</select></div>'
+   +'<label class="mt">자리</label><select id="mvS"><option value="">빈 자리 아무 곳</option>'+SEATS.map(function(x){ return '<option value="'+x+'">'+x+' 자리</option>'; }).join('')+'</select>'
+   +'<p class="muted mt" style="font-size:13px;line-height:1.6">· 옮길 모둠은 아직 <b>출발 전(대기)</b>이어야 해요.<br>· 학생 태블릿은 자동으로 새 모둠으로 넘어가요.<br>· 이미 출발한 모둠에서 옮기면, 남은 물건은 옆 친구가 대신 맡아요.</p>'
+   +'<div class="fb" id="mvErr"></div><div class="row mt"><button class="alt" id="mvNo">취소</button><button id="mvOk">옮기기</button></div></div>';
+  document.body.appendChild(d); d.querySelector('#mvNo').onclick=function(){ d.remove(); };
+  d.querySelector('#mvOk').onclick=function(){ var tc=d.querySelector('#mvG').value+'-'+d.querySelector('#mvC').value, tt=d.querySelector('#mvT').value, want=d.querySelector('#mvS').value, err=d.querySelector('#mvErr'), why='', got=null;
+    function fail(m){ err.className='fb show no'; err.textContent='❌ '+m; }
+    if(tc===cls && String(tt)===String(id)) return fail('지금과 같은 모둠이에요');
+    S.updateTeam(tc,tt,function(x){ x=x||newTeam(tt,tc,false); if(x.status!=='lobby'){ why='그 모둠은 이미 출발했어요. 다른 모둠을 고르거나, 그 모둠에서 [빼기]를 쓰세요.'; return undefined; }
+        var free=SEATS.filter(function(k){ return !x.players[k]; }); var sseat=want?(x.players[want]?null:want):free[0]; if(!sseat){ why=want?want+' 자리에 이미 친구가 있어요':'그 모둠에 빈 자리가 없어요'; return undefined; }
+        if(SEATS.some(function(k){ return x.players[k]&&x.players[k].name===name; })){ why='그 모둠에 같은 이름이 이미 있어요'; return undefined; }
+        x.players[sseat]={name:name}; got=sseat; return x; })
+    .then(function(x){ if(!got) return fail(why||'옮기지 못했어요');
+        return S.updateTeam(cls,id,function(t){ if(!t||!t.players[seat]) return undefined; t.moved=t.moved||{}; t.moved[seat]={cls:tc, team:String(tt), seat:got, name:name, at:Date.now()};
+            if(t.status==='lobby') delete t.players[seat]; else if(t.status==='play'||t.status==='final'){ t.away=t.away||{}; if(t.away[seat]==null) t.away[seat]=t.status==='final'?3:(t.round||0); if(presentSeats(t).length<1) delete t.away[seat]; }
+            return t; })
+          .then(function(){ d.remove(); toast('📦 '+esc(name)+' → '+esc(tc)+' '+esc(tt)+'모둠 '+got+' 자리로 옮겼어요'); }); }, function(){ fail('연결이 불안정해요. 다시 눌러 주세요'); }); }; }
 function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathname;
   function sec(t,b){ return '<div class="lbl pad mt2 helpsec"><h3>'+t+'</h3>'+b+'</div>'; }
   var faq=[
@@ -61,6 +84,7 @@ function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathna
    ['화면이 꺼지거나 튕겨 나왔어요','같은 <b>반 코드 · 모둠 번호 · 이름</b>으로 다시 접수하면 원래 자리로 들어가요. 새로고침만 해도 3시간 안이면 하던 곳으로 돌아가요.'],
    ['대기실에서 한 자리가 멈춰 있어요','아래 <b>반 현황</b> 탭에서 그 자리의 <b>[비우기]</b>를 눌러요. 그 학생은 자리를 다시 누르면 돼요.'],
    ['한 명이 못 들어와서 모둠이 못 풀어요','<b>2명 이상 앉았으면 먼저 출발</b>해도 돼요(인원에 맞춰 물건 수가 정해져요). 진행 중에 한 명이 빠졌다면 <b>[빼기]</b>를 눌러요. 그 학생 물건을 옆 자리 친구가 대신 맡고, 마지막 L·O·O·P에서 빠진 자리 글자는 자동으로 눌려요. 돌아오면 <b>[되돌리기]</b>.'],
+   ['학생이 다른 학년·반·모둠에 들어갔어요','반 현황에서 그 학생의 <b>[옮기기]</b>를 누르고 학년·반·모둠을 골라요. 학생 태블릿이 자동으로 새 모둠 대기실로 넘어가요. (옮길 모둠은 출발 전이어야 해요)'],
    ['같은 이름 학생이 둘이에요','앱이 "같은 이름이 있어요"라고 물어봐요. 다른 친구라면 <b>이름 뒤에 번호</b>(예: 민준2)를 붙여 다시 접수하게 해요.'],
    ['모둠이 한 문제에서 너무 오래 막혀요','반 현황의 <b>[다음 라운드]</b>로 그 라운드를 넘길 수 있어요. 먼저 학생 화면의 <b>💡 힌트</b>나 <b>♻️ 신호</b>(단서가 친구 화면에 있을 때)를 눌러 보게 해요.'],
    ['교실 TV 마지막 장면이 안 나와요','모든 모둠이 탈출하고, 모든 학생이 <b>다짐 택배</b>를 보내고, 보너스 게임 중인 학생이 없어야 열려요. TV 아래에 남은 학생 이름이 떠요. 빠진 학생은 기다리지 않아요.']
@@ -72,6 +96,7 @@ function viewHelp(){ var cls=LOCAL.dashCls, base=location.origin+location.pathna
      +'<tr><td class="l"><b>[출발]</b></td><td class="l">대기 중인 모둠을 선생님이 대신 출발시켜요</td></tr>'
      +'<tr><td class="l"><b>[비우기]</b></td><td class="l">대기 중 · 멈춘 자리나 잘못 앉은 자리를 비워요</td></tr>'
      +'<tr><td class="l"><b>[빼기] / [되돌리기]</b></td><td class="l">진행 중 · 빠진 학생의 물건을 옆 친구가 대신 맡게 해요 / 다시 넣어요. 기록은 그대로 남아요</td></tr>'
+     +'<tr><td class="l"><b>[옮기기]</b></td><td class="l">잘못 들어간 학생을 다른 학년·반·모둠(출발 전)으로 옮겨요. 학생 태블릿이 자동으로 따라가요</td></tr>'
      +'<tr><td class="l"><b>[다음 라운드]</b></td><td class="l">진행 중 · 그 모둠의 현재 라운드를 모두 완료 처리해요(막혔을 때 비상용)</td></tr>'
      +'<tr><td class="l"><b>[삭제]</b></td><td class="l">그 모둠 기록을 지워요. 되돌릴 수 없어요</td></tr>'
      +'<tr><td class="l"><b>이 반 기록 전체 삭제</b></td><td class="l">학기 끝나고 정리할 때만. 되돌릴 수 없어요</td></tr></tbody></table></div>')
