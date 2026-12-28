@@ -1,3 +1,24 @@
+function bindChat(){ var o=$('bClueOpen'), f=$('bFab'), bar=$('bClueBar'); if(o) o.onclick=openClues; if(f) f.onclick=openClues; if(bar) bar.onclick=function(e){ if(e.target===bar||e.target.closest('.ct')||e.target.closest('.ci')) openClues(); };
+  function rer(){ var cb=$('clueBody'); if(cb){ cb.innerHTML=cluesHtml(TEAM.round); bindChat(); } }
+  if($('bShape')) $('bShape').onclick=function(){ if(!LOCAL.chatShape && !farOpen()){ SFX.bad(); toast('🔒 아직 잠겨 있어! 날짜순으로 이어서 먼저 풀어 봐.<br>반짇고리 자물쇠를 2번 틀리면 열려.'); return; }
+    if(!LOCAL.chatShape && !TEAM.farPaid){ askBox({title:'🔭 멀리서 보기를 열까요?', msg:'말풍선 모양만 보이는 힌트예요.<br>대신 <b>👕 티셔츠 섬유 −5</b>', ok:'열기', cb:function(){
+        S.updateTeam(ME.cls,ME.team,function(t){ if(!t) return undefined; if(!t.farPaid){ t.farPaid=true; t.gauge.shirt=Math.max(0,(t.gauge.shirt||0)-5); stat(t,ME.seat).hints++; addLog(t,{ty:'far',o:'shirt',r:t.round,s:'shirt-far'}); } return t; })
+        .then(function(t){ if(t) TEAM=t; LOCAL.chatShape=true; SFX.hint(); rer(); if(t && t.gauge.shirt<=0 && !LOCAL.dying && myObjs().indexOf('shirt')>=0) die('shirt', t.round, GAUGE_DEATH.shirt, []); }); }}); return; }
+    LOCAL.chatShape=!LOCAL.chatShape; SFX.tap(); rer(); };
+  LOCAL.farState=farOpen(); }
+
+
+/* 푼 문제 다시 보기: 통과 순간의 화면을 저장해 두었다가 보여 준다 */
+var SNAPS=null;
+function snapKey(obj,r,step){ return (ME?ME.cls+'|'+ME.team:'')+'|'+obj+'|'+r+'|'+step; }
+function snapLoad(){ if(SNAPS) return SNAPS; try{ SNAPS=JSON.parse(localStorage.getItem('tag_snaps_v1'))||{}; }catch(e){ SNAPS={}; } return SNAPS; }
+function snapStep(obj,r,step){ try{ var st=SCN[obj][r].steps[step]; if(!st||st.type==='info') return; var puz=$('puz'); if(!puz) return;
+    var cl=puz.cloneNode(true), src=puz.querySelectorAll('canvas'), dst=cl.querySelectorAll('canvas');
+    for(var i=0;i<dst.length;i++){ try{ var im=document.createElement('img'); im.src=src[i].toDataURL('image/png'); im.style.cssText=(src[i].getAttribute('style')||'')+';width:'+src[i].offsetWidth+'px;height:'+src[i].offsetHeight+'px'; im.className=src[i].className; dst[i].parentNode.replaceChild(im,dst[i]); }catch(e){} }
+    cl.querySelectorAll('[id]').forEach(function(e){ e.removeAttribute('id'); });
+    var fbEl=$('fb'), S0=snapLoad(); S0[snapKey(obj,r,step)]={q:st.q||'', html:cl.innerHTML, fb:fbEl?fbEl.innerHTML:'', at:Date.now()};
+    var ks=Object.keys(S0).sort(function(a,b){ return S0[a].at-S0[b].at; }); while(ks.length>24) delete S0[ks.shift()];
+    try{ localStorage.setItem('tag_snaps_v1',JSON.stringify(S0)); }catch(e){ try{ localStorage.removeItem('tag_snaps_v1'); }catch(e2){} } }catch(e){} }
 function prevSnaps(obj,r,step){ var S0=snapLoad(), out=[]; for(var i=0;i<step;i++){ if(S0[snapKey(obj,r,i)]) out.push(i); } return out; }
 function openSnaps(obj,r,step){ if(document.querySelector('.snapmodal')) return; var list=prevSnaps(obj,r,step); if(!list.length) return; var cur=list[list.length-1];
   var d=document.createElement('div'); d.className='modal cluemodal snapmodal';
