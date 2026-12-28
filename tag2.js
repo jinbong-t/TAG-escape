@@ -68,20 +68,26 @@ var LocalStore = {
   write:function(db){ try{ localStorage.setItem(this.key, JSON.stringify(db)); }catch(e){} if(this.ch) try{ this.ch.postMessage(1); }catch(e){} this.fire(); },
   fire:function(){ this.subs.slice().forEach(function(f){ try{ f(); }catch(e){ console.error(e); } }); },
   room:function(db,cls){ db.rooms[cls]=db.rooms[cls]||{teams:{},events:[]}; return db.rooms[cls]; },
-  updateTeam:function(cls,id,fn){ var db=this.read(), r=this.room(db,cls); var nt=fn(clone(r.teams[id]||null));
+  updateTeam:function(cls,id,fn){ var db=this.read(), r=this.room(db,cls); var nt=fn(fixTeam(clone(r.teams[id]||null),id,cls));
     if(nt===undefined) return Promise.resolve(r.teams[id]||null);
     if(nt===null) delete r.teams[id]; else r.teams[id]=storeDoc(nt); this.write(db); return Promise.resolve(nt); },
   pushEvent:function(cls,text,kind){ var db=this.read(), r=this.room(db,cls); r.events.push({ts:Date.now(),text:text,kind:kind||''}); r.events=r.events.slice(-40); this.write(db); return Promise.resolve(); },
   ping:function(cls,id,seat){ return this.updateTeam(cls,id,function(t){ if(!t) return undefined; t.ping=t.ping||{}; t.ping[seat]=Date.now(); return t; }); },
-  watchTeam:function(cls,id,cb){ var self=this; var f=function(){ var r=self.read().rooms[cls]; cb(r&&r.teams[id]?r.teams[id]:null); };
+  setSeat:function(cls,id,seat,name,olds,clearMoved){ return this.updateTeam(cls,id,function(t){ if(!t||t.status!=='lobby') return undefined; (olds||[]).forEach(function(x){ delete t.players[x]; }); t.players[seat]={name:name}; if(clearMoved&&t.moved) delete t.moved[seat]; return t; }); },
+  leaveSeats:function(cls,id,olds){ return this.updateTeam(cls,id,function(t){ if(!t) return undefined; olds.forEach(function(x){ delete t.players[x]; }); return t; }); },
+  watchTeam:function(cls,id,cb){ var self=this; var f=function(){ var r=self.read().rooms[cls]; cb(r&&r.teams[id]?fixTeam(clone(r.teams[id]),id,cls):null); };
     this.subs.push(f); f(); return function(){ self.subs=self.subs.filter(function(x){return x!==f;}); }; },
-  watchRoom:function(cls,cb){ var self=this; var f=function(){ cb(clone(self.read().rooms[cls]||{teams:{},events:[]})); };
+  watchRoom:function(cls,cb){ var self=this; var f=function(){ var r=clone(self.read().rooms[cls]||{teams:{},events:[]}); r.teams=fixTeams(r.teams,cls); cb(r); };
     this.subs.push(f); f(); return function(){ self.subs=self.subs.filter(function(x){return x!==f;}); }; },
   clearRoom:function(cls){ var db=this.read(); delete db.rooms[cls]; this.write(db); return Promise.resolve(); },
-  getTeams:function(cls){ var r=(this.read().rooms||{})[cls]; return Promise.resolve(clone((r&&r.teams)||{})); },
-  watchAll:function(cb){ var self=this; var f=function(){ cb(clone(self.read().rooms||{})); }; this.subs.push(f); f(); return function(){ self.subs=self.subs.filter(function(x){return x!==f;}); }; }
+  getTeams:function(cls){ var r=(this.read().rooms||{})[cls]; return Promise.resolve(fixTeams(clone((r&&r.teams)||{}),cls)); },
+  watchAll:function(cb){ var self=this; var f=function(){ cb(fixRooms(clone(self.read().rooms||{}))); }; this.subs.push(f); f(); return function(){ self.subs=self.subs.filter(function(x){return x!==f;}); }; }
 };
 /* 저장용 사본: 일회성 이벤트(_ev)는 빼고, undefined 값은 지워서 Firestore가 거부하지 않게 */
+/* 불완전한 모둠 문서(신호만 남은 문서 등)를 걸러 내거나 빈 칸을 채운다 */
+function fixTeam(d,id,cls){ if(!d||typeof d!=='object') return null; if(!d.status && !d.players) return null; var b=newTeam(d.id||id, d.cls||cls, !!d.solo); for(var k in b){ if(d[k]==null) d[k]=b[k]; } if(!d.id) d.id=String(id); if(!d.cls) d.cls=cls; return d; }
+function fixTeams(o,cls){ var out={}; Object.keys(o||{}).forEach(function(k){ var x=fixTeam(o[k],k,cls); if(x) out[k]=x; }); return out; }
+function fixRooms(rooms){ Object.keys(rooms||{}).forEach(function(c){ var r=rooms[c]||{}; r.teams=fixTeams(r.teams,c); r.events=r.events||[]; rooms[c]=r; }); return rooms; }
 function storeDoc(nt){ var c=JSON.parse(JSON.stringify(nt)); delete c._ev; return c; }
 var FireStore = {
   mode:'firebase', db:null,
@@ -93,24 +99,28 @@ var FireStore = {
   roomRef:function(cls){ return this.db.collection(CONFIG.collection).doc(cls); },
   teamRef:function(cls,id){ return this.roomRef(cls).collection('teams').doc(String(id)); },
   updateTeam:function(cls,id,fn){ var ref=this.teamRef(cls,id);
-    return this.db.runTransaction(function(tx){ return tx.get(ref).then(function(s){ var t=s.exists?s.data():null; var nt=fn(clone(t));
+    return this.db.runTransaction(function(tx){ return tx.get(ref).then(function(s){ var t=s.exists?fixTeam(s.data(),id,cls):null; var nt=fn(clone(t));
       if(nt===undefined) return t; if(nt===null){ tx.delete(ref); return null; } tx.set(ref,storeDoc(nt)); return nt; }); })
     .then(function(res){ if(res && !FireStore._touched[cls]){ FireStore._touched[cls]=1; FireStore.roomRef(cls).set({cls:cls, touched:Date.now()},{merge:true}).catch(function(){}); } return res; }); },
   _touched:{},
   watchAll:function(cb){ var self=this, rooms={}, subs={}, t=null; function emit(){ clearTimeout(t); t=setTimeout(function(){ cb(clone(rooms)); },150); }
     var u=this.db.collection(CONFIG.collection).onSnapshot(function(qq){ var seen={}; qq.forEach(function(d){ var id=d.id; seen[id]=1; rooms[id]=rooms[id]||{teams:{},events:[]}; rooms[id].events=d.data().events||[];
-        if(!subs[id]) subs[id]=self.roomRef(id).collection('teams').onSnapshot(function(q2){ rooms[id].teams={}; q2.forEach(function(x){ rooms[id].teams[x.id]=x.data(); }); emit(); }); });
+        if(!subs[id]) subs[id]=self.roomRef(id).collection('teams').onSnapshot(function(q2){ rooms[id].teams={}; q2.forEach(function(x){ var tm=fixTeam(x.data(),x.id,id); if(tm) rooms[id].teams[x.id]=tm; }); emit(); }, function(e){ console.warn(e); }); });
       Object.keys(subs).forEach(function(id){ if(!seen[id]){ subs[id](); delete subs[id]; delete rooms[id]; } }); emit(); });
     return function(){ u(); Object.keys(subs).forEach(function(id){ subs[id](); }); }; },
   pushEvent:function(cls,text,kind){ var ref=this.roomRef(cls);
     return this.db.runTransaction(function(tx){ return tx.get(ref).then(function(s){ var r=s.exists?s.data():{events:[]};
       r.events=(r.events||[]).concat([{ts:Date.now(),text:text,kind:kind||''}]).slice(-40); tx.set(ref,r); }); }).catch(function(e){ console.warn(e); }); },
-  watchTeam:function(cls,id,cb,err){ return this.teamRef(cls,id).onSnapshot(function(s){ cb(s.exists?s.data():null); }, function(e){ if(err) err(e); }); },
+  watchTeam:function(cls,id,cb,err){ return this.teamRef(cls,id).onSnapshot(function(s){ cb(s.exists?fixTeam(s.data(),id,cls):null); }, function(e){ if(err) err(e); }); },
   ping:function(cls,id,seat){ var o={ping:{}}; o.ping[seat]=Date.now(); return this.teamRef(cls,id).set(o,{merge:true}).catch(function(){}); },
-  getTeams:function(cls){ return this.roomRef(cls).collection('teams').get().then(function(qq){ var o={}; qq.forEach(function(d){ o[d.id]=d.data(); }); return o; }); },
+  setSeat:function(cls,id,seat,name,olds,clearMoved){ var ref=this.teamRef(cls,id), o={players:{}}; o.players[seat]={name:name};
+    var p=ref.set(o,{merge:true}), dels={}, FV=firebase.firestore.FieldValue; (olds||[]).forEach(function(x){ dels['players.'+x]=FV.delete(); }); if(clearMoved) dels['moved.'+seat]=FV.delete();
+    if(Object.keys(dels).length) ref.update(dels).catch(function(){}); return p; },
+  leaveSeats:function(cls,id,olds){ var dels={}, FV=firebase.firestore.FieldValue; olds.forEach(function(x){ dels['players.'+x]=FV.delete(); }); return this.teamRef(cls,id).update(dels).catch(function(){}); },
+  getTeams:function(cls){ return this.roomRef(cls).collection('teams').get().then(function(qq){ var o={}; qq.forEach(function(d){ var tm=fixTeam(d.data(),d.id,cls); if(tm) o[d.id]=tm; }); return o; }); },
   watchRoom:function(cls,cb){ var room={teams:{},events:[]};
     var u1=this.roomRef(cls).onSnapshot(function(s){ room.events=(s.exists&&s.data().events)||[]; cb(clone(room)); });
-    var u2=this.roomRef(cls).collection('teams').onSnapshot(function(qq){ room.teams={}; qq.forEach(function(d){ room.teams[d.id]=d.data(); }); cb(clone(room)); });
+    var u2=this.roomRef(cls).collection('teams').onSnapshot(function(qq){ room.teams={}; qq.forEach(function(d){ var tm=fixTeam(d.data(),d.id,cls); if(tm) room.teams[d.id]=tm; }); cb(clone(room)); }, function(e){ console.warn(e); });
     return function(){ u1(); u2(); }; },
   clearRoom:function(cls){ var self=this; return this.roomRef(cls).collection('teams').get().then(function(qq){ var b=self.db.batch(); qq.forEach(function(d){ b.delete(d.ref); }); b.delete(self.roomRef(cls)); return b.commit(); }); }
 };
@@ -356,8 +366,8 @@ function viewJoin(solo){
 function enterTeam(){ saveMe(); stopWatch(); LOCAL={shown:{}, tab:null, stepKey:null, finalSeen:false, pz:{}, timers:[]}; TEAM=null; var my=ME;
   function sub(){ unsub=S.watchTeam(my.cls, my.team, function(t){ if(ME!==my) return; LOCAL.teamLoaded=true; TEAM=t; route(); }, function(){ if(ME!==my) return; toast('📶 연결이 끊겼어요. 다시 연결하는 중…'); stopWatch(); setTimeout(function(){ if(ME===my) sub(); },2000); }); }
   sub(); if(!LOCAL.teamLoaded) viewLobby();
-  clearTimeout(window.__loadTO); window.__loadTO=setTimeout(function(){ if(ME===my && !LOCAL.teamLoaded && !TEAM) viewLobby(); },8000);
-  clearInterval(window.__pingT); function ping(){ if(ME&&ME.seat&&ME.team&&!ME.solo&&S.ping) S.ping(ME.cls,ME.team,ME.seat); } window.__pingT=setInterval(ping,45000); setTimeout(ping,3000); }
+  clearTimeout(window.__loadTO); window.__loadTO=setTimeout(function(){ if(ME===my && !LOCAL.teamLoaded && !TEAM){ LOCAL.lobbyForce=true; viewLobby(); } },8000);
+  clearInterval(window.__pingT); function ping(){ if(ME&&ME.seat&&ME.team&&!ME.solo&&S.ping&&TEAM&&TEAM.players&&TEAM.players[ME.seat]&&(TEAM.status==='play'||TEAM.status==='final')) S.ping(ME.cls,ME.team,ME.seat); } window.__pingT=setInterval(ping,60000); setTimeout(ping,5000); }
 function route(){ var t=TEAM;
   if(t && t.moved && ME && ME.seat && t.moved[ME.seat] && t.moved[ME.seat].name===ME.name && !ME.solo){ var mv=t.moved[ME.seat]; if(!(mv.cls===ME.cls&&String(mv.team)===String(ME.team))){ ME={cls:mv.cls, team:String(mv.team), seat:mv.seat, name:mv.name, solo:false}; saveMe(); document.querySelectorAll('.modal').forEach(function(m){ m.remove(); }); enterTeam(); setTimeout(function(){ toast('📦 선생님이 <b>'+esc(mv.cls.replace('-','학년 '))+'반 '+esc(mv.team)+'모둠 '+esc(mv.seat)+' 자리</b>로 옮겨 줬어요'); },500); return; } }
   if(!t || t.status==='lobby' || !ME.seat || !t.players[ME.seat]) return viewLobby();
@@ -369,8 +379,8 @@ function resetMe(alsoLeaveSeat){ var me=ME; function done(){ try{ localStorage.r
   if(alsoLeaveSeat && me && me.seat && !me.solo){ S.updateTeam(me.cls,me.team,function(tt){ if(!tt||tt.status!=='lobby'||!tt.players[me.seat]||tt.players[me.seat].name!==me.name) return undefined; delete tt.players[me.seat]; return tt; }).then(done,done); }
   else done(); }
 function askReset(inLobby){ askBox({title:'↩ 처음부터 다시 접수할까요?', msg:(inLobby?'반 코드나 모둠 번호를 잘못 넣었을 때 눌러요.<br>이 태블릿만 처음 화면으로 돌아가요.':'잘못된 모둠에 들어왔을 때만 눌러요.<br>이 태블릿만 처음 화면으로 돌아가고,<br>모둠 친구들의 기록은 그대로 남아요.'), ok:'처음으로', cb:function(){ resetMe(!!inLobby); }}); }
-window.addEventListener('unhandledrejection',function(){ var n=Date.now(); if(window.__rejT&&n-window.__rejT<6000) return; window.__rejT=n; try{ toast('📶 연결이 잠깐 불안정해요. 다시 눌러 주세요'); }catch(e){} });
-function viewLobby(){ var t=TEAM||{players:{},status:'lobby'};
+window.addEventListener('unhandledrejection',function(e){ try{ console.warn('promise',e&&e.reason); }catch(x){} });
+function viewLobby(){ var t=TEAM||{players:{},status:'lobby'}; var sig=JSON.stringify([t.status,t.players,ME&&ME.seat,ME&&ME.name,!!TEAM,LOCAL.teamLoaded,window.FB_FAIL,(t.moved||{})[ME&&ME.seat]]); if(sig===LOCAL.lobbySig && $('bReset') && !LOCAL.lobbyForce){ return; } LOCAL.lobbySig=sig; LOCAL.lobbyForce=false;
   if(t.status && t.status!=='lobby' && (!ME.seat || !t.players[ME.seat])){
     var mine=SEATS.filter(function(s){ return t.players[s]&&ME.name&&t.players[s].name===ME.name; });
     if(mine.length===1){ ME.seat=mine[0]; saveMe(); return route(); }
@@ -380,7 +390,7 @@ function viewLobby(){ var t=TEAM||{players:{},status:'lobby'};
      +'<p class="muted mt" style="font-size:13px">우리 모둠이 아니면 아래 버튼으로 다시 접수하세요.</p><button class="mt2" id="bB">↩ 처음으로 (다시 접수)</button></div></div>';
     qa('[data-rj]').forEach(function(b){ b.onclick=function(){ var s=b.dataset.rj, nm=t.players[s].name; askBox({title:'↩ 다시 들어가기', msg:'<b>'+esc(s)+' 자리 · '+esc(nm)+'</b> 맞나요?<br>친구 자리를 누르면 그 친구 화면이 바뀌어요.', ok:'맞아요, 들어가기', cb:function(){ ME.seat=s; ME.name=nm; saveMe(); toast('↩ 하던 곳으로 다시 들어왔어요'); route(); }}); }; });
     $('bB').onclick=function(){ resetMe(false); }; return; }
-  if(t.status==='lobby' && ME.seat && TEAM && !t.players[ME.seat] && LOCAL.seatOkAt && Date.now()-LOCAL.seatOkAt<4000){ clearTimeout(LOCAL.seatReT); LOCAL.seatReT=setTimeout(function(){ if(TEAM&&TEAM.status==='lobby') viewLobby(); },4200); }
+  if(t.status==='lobby' && ME.seat && TEAM && !t.players[ME.seat] && LOCAL.seatOkAt && Date.now()-LOCAL.seatOkAt<4000){ clearTimeout(LOCAL.seatReT); LOCAL.seatReT=setTimeout(function(){ if(TEAM&&TEAM.status==='lobby'){ LOCAL.lobbyForce=true; viewLobby(); } },4200); }
   if(t.status==='lobby' && ME.seat && TEAM && !t.players[ME.seat] && !(LOCAL.seatOkAt&&Date.now()-LOCAL.seatOkAt<4000)){ ME.seat=null; saveMe(); if(!LOCAL.seatLostT||Date.now()-LOCAL.seatLostT>4000){ LOCAL.seatLostT=Date.now(); setTimeout(function(){ toast('📶 친구와 동시에 눌러서 자리가 밀렸어요. 내 자리를 한 번 더 눌러 주세요'); },300); } }
   var pos={A:[145,34],B:[256,145],C:[145,256],D:[34,145]}; var cnt=SEATS.filter(function(s){return t.players[s];}).length; var objs=OBJ_BY_N[cnt]||[];
   var loading=!LOCAL.teamLoaded&&!TEAM&&S.mode!=='local', slow=loading&&window.__loadTO&&LOCAL.loadT0&&Date.now()-LOCAL.loadT0>7500; if(loading&&!LOCAL.loadT0) LOCAL.loadT0=Date.now();
@@ -389,45 +399,31 @@ function viewLobby(){ var t=TEAM||{players:{},status:'lobby'};
    +'<div class="ring"><div class="tbl">물건은 라운드마다<br>시계 방향으로<br>한 칸씩 이동</div>'
    +SEATS.map(function(s){ var p=t.players[s]; return '<button class="seat '+(p?'taken ':'')+(ME.seat===s?'mine':'')+'" data-s="'+s+'" style="left:'+pos[s][0]+'px;top:'+pos[s][1]+'px"><b>'+s+'</b>'+(p?esc(p.name):'빈 자리')+'</button>'; }).join('')
    +'</div><div class="ju" style="font-size:14px">'+cnt+'명 → 물건 '+objs.length+'개</div><div class="cast" style="margin:4px 0">'+objs.map(function(o){ return sticker(o,'normal',44); }).join('')+'</div>'
-   +'<button class="wide mt" id="bStart" '+(ME.seat&&cnt>=2?'':'disabled')+'>🚚 모두 앉았으면 출발</button><p class="muted mt" style="font-size:12px">2~4명. 인원에 맞춰 물건 수가 정해져요.</p>'
+   +'<div class="waitstart mt">'+(ME.seat?'🙋 앉았어요! <b>선생님이 출발시키면</b> 시작해요':'👆 내 자리를 눌러 앉아요')+'<small>모둠 친구가 모두 앉았는지 확인하고 손을 들어 알려 주세요 · 2~4명</small></div>'
    +'<button class="alt small mt" id="bReset">↩ 반·모둠을 잘못 넣었어요 (다시 접수)</button></div></div>';
   $('bReset').onclick=function(){ askReset(true); }; bindOffline();
-  qa('.seat').forEach(function(b){ b.onclick=function(){ if(offlineGate()) return; if(LOCAL.seatBusy&&Date.now()-LOCAL.seatBusy<6000) return; var s=b.dataset.s, cur=t.players[s];
+  qa('.seat').forEach(function(b){ b.onclick=function(){ if(offlineGate()) return; if(LOCAL.seatBusy&&Date.now()-LOCAL.seatBusy<1500) return; var s=b.dataset.s, cur=t.players[s];
     var twin=SEATS.filter(function(x){ return x!==s && x!==ME.seat && t.players[x] && t.players[x].name===ME.name; })[0];
     if(twin && !LOCAL.twinOk){ askBox({title:'🙋 같은 이름이 있어요', msg:'<b>'+esc(twin)+' 자리</b>에 이미 <b>'+esc(ME.name)+'</b>(이)가 앉아 있어요.<br>그게 너라면 자리를 옮기고, 다른 친구라면 이름을 바꿔 다시 접수해 줘.<br><small class="muted">예: '+esc(ME.name)+'2</small>', ok:'나야, 자리 옮길게', cancel:'다른 친구야', cb:function(){ LOCAL.twinOk=true; b.click(); LOCAL.twinOk=false; }, onCancel:function(){ askReset(true); }}); return; }
     if(cur && cur.name!==ME.name){ askBox({title:'↩ 내 자리인가요?', msg:'<b>'+esc(s)+' 자리</b>에 <b>'+esc(cur.name)+'</b>(이)가 앉아 있어요.<br>튕겨 나와서 다시 들어온 거라면 내 자리로 돌아가요.<br><small class="muted">다른 모둠에 잘못 들어온 거라면 취소하고 아래 [다시 접수]를 눌러요.</small>', ok:'내 자리예요', cb:function(){
-        S.updateTeam(ME.cls,ME.team,function(tt){ if(!tt||!tt.players[s]) return undefined; SEATS.forEach(function(x){ if(x!==s&&tt.players[x]&&tt.players[x].name===ME.name) delete tt.players[x]; }); return tt; })
-        .then(function(tt){ if(tt&&tt.players[s]){ ME.seat=s; ME.name=tt.players[s].name; saveMe(); toast('↩ 내 자리로 돌아왔어요'); route(); } }); }}); return; }
-    S.updateTeam(ME.cls,ME.team,function(tt){ tt=tt||newTeam(ME.team,ME.cls,false); if(tt.status!=='lobby') return undefined; if(tt.players[s] && tt.players[s].name!==ME.name) return undefined;
-      SEATS.forEach(function(x){ if(tt.players[x]&&tt.players[x].name===ME.name&&x!==s) delete tt.players[x]; }); tt.players[s]={name:ME.name}; if(tt.moved) delete tt.moved[s]; return tt; })
-    .then(function(tt){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); if(tt&&tt.players[s]&&tt.players[s].name===ME.name){ ME.seat=s; LOCAL.seatOkAt=Date.now(); saveMe(); route(); } else toast('이미 다른 친구가 앉은 자리예요'); },
-      function(){ LOCAL.seatBusy=0; clearTimeout(LOCAL.seatTO); qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 친구들이 동시에 눌러서 밀렸어요. 한 번 더 눌러 주세요'); }); LOCAL.seatBusy=Date.now(); b.classList.add('busy');
-    clearTimeout(LOCAL.seatTO); LOCAL.seatTO=setTimeout(function(){ if(!LOCAL.seatBusy) return; LOCAL.seatBusy=0; qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 서버 응답이 없어요. 와이파이를 확인하고 다시 눌러 주세요'); },7000); }; });
-  $('bStart').onclick=function(){ S.updateTeam(ME.cls,ME.team,startTeam).then(function(tt){ flushEv(ME.cls,tt); }); };
+        var others=SEATS.filter(function(x){ return x!==s&&t.players[x]&&t.players[x].name===ME.name; }); if(others.length) S.leaveSeats(ME.cls,ME.team,others);
+        ME.seat=s; ME.name=cur.name; LOCAL.seatOkAt=Date.now(); saveMe(); toast('↩ 내 자리로 돌아왔어요'); route(); }}); return; }
+    if(ME.seat===s && t.players[s] && t.players[s].name===ME.name) return;
+    LOCAL.seatBusy=Date.now(); b.classList.add('busy'); var my=ME, acked=false, olds=SEATS.filter(function(x){ return x!==s&&t.players[x]&&t.players[x].name===ME.name; });
+    function done(){ acked=true; clearTimeout(LOCAL.seatTO); }
+    if(TEAM){
+      // 모둠이 이미 있으면: 트랜잭션 없이 바로 기록 (와이파이가 느려도 내 화면엔 바로 앉고, 연결되면 자동 전송)
+      ME.seat=s; LOCAL.seatOkAt=Date.now(); saveMe();
+      S.setSeat(ME.cls,ME.team,s,ME.name,olds,!!(TEAM.moved&&TEAM.moved[s])).then(done,function(){ done(); if(ME===my){ ME.seat=null; saveMe(); toast('📶 자리가 저장되지 않았어요. 한 번 더 눌러 주세요'); route(); } });
+      setTimeout(function(){ if(ME===my) route(); },60);
+    } else {
+      // 모둠을 처음 만드는 경우만 트랜잭션
+      S.updateTeam(ME.cls,ME.team,function(tt){ tt=tt||newTeam(ME.team,ME.cls,false); if(tt.status!=='lobby') return undefined; if(tt.players[s] && tt.players[s].name!==ME.name) return undefined;
+        SEATS.forEach(function(x){ if(tt.players[x]&&tt.players[x].name===ME.name&&x!==s) delete tt.players[x]; }); tt.players[s]={name:ME.name}; if(tt.moved) delete tt.moved[s]; return tt; })
+      .then(function(tt){ done(); LOCAL.seatBusy=0; if(ME!==my) return; if(tt&&tt.players[s]&&tt.players[s].name===ME.name){ ME.seat=s; LOCAL.seatOkAt=Date.now(); saveMe(); route(); } else { toast('이미 다른 친구가 앉은 자리예요'); route(); } },
+        function(){ done(); LOCAL.seatBusy=0; if(ME!==my) return; qa('.seat').forEach(function(x){ x.classList.remove('busy'); }); toast('📶 친구들이 동시에 눌러서 밀렸어요. 한 번 더 눌러 주세요'); });
+    }
+    clearTimeout(LOCAL.seatTO); LOCAL.seatTO=setTimeout(function(){ if(!acked&&ME===my){ LOCAL.seatBusy=0; toast('📶 와이파이가 느려서 자리 전송이 늦어지고 있어요. 잠시만 기다려 주세요'); } },9000); }; });
+  if($('bStart')) $('bStart').onclick=function(){ var bt=$('bStart'); bt.disabled=true; bt.textContent='🚚 출발하는 중…'; S.updateTeam(ME.cls,ME.team,startTeam).then(function(tt){ flushEv(ME.cls,tt); },function(){ toast('📶 출발 신호가 전달되지 않았어요. 한 번 더 눌러 주세요'); if(TEAM&&TEAM.status==='lobby') viewLobby(); }); };
 }
 
-/* ---------- 플레이 ---------- */
-function myObjs(){ return objsOfSeat(TEAM, ME.seat, TEAM.round); }
-function viewPlay(){ var t=TEAM, r=t.round, mine=myObjs();
-  if(!t.solo && r>0 && !LOCAL.shown['arr'+r]){ LOCAL.shown['arr'+r]=true; showArrival(mine[0], r); }
-  var pending=mine.filter(function(o){ return !((t.prog[pkey(o,r)]||{}).done); });
-  var multi=t.solo||mine.length>1; if(!mine.length){ $app.innerHTML='<div class="wrap">'+TAPE+'<div class="lbl pad center pop"><h2>잠깐 쉬는 중</h2><p class="mt" style="line-height:1.6">선생님이 이 자리를 잠시 빼 두었어요.<br>내 물건은 옆 친구가 대신 맡고 있어요.</p><p class="muted mt" style="font-size:13px">선생님이 되돌리면 자동으로 다시 들어가요.</p></div></div>'; LOCAL.stepKey=null; return; }
-  if(!LOCAL.tab || mine.indexOf(LOCAL.tab)<0 || (!multi) || LOCAL.tabRound!==r){ LOCAL.tab=multi?(pending[0]||mine[0]):mine[0]; LOCAL.tabRound=r; LOCAL.manualTab=false; }
-  var needMemo=function(o){ return !t.solo && r<3 && !(t.memos||{})[pkey(o,r)]; };
-  if(multi && (t.prog[pkey(LOCAL.tab,r)]||{}).done && pending.length && !LOCAL.manualTab && !needMemo(LOCAL.tab)) LOCAL.tab=pending[0];
-  var obj=LOCAL.tab, p=t.prog[pkey(obj,r)]||{step:0,done:false};
-  var key=obj+'|'+r+'|'+(p.done?'done':p.step)+'|'+(LOCAL.deaths||0)+'|'+mine.join(',');
-  if(LOCAL.stepKey===key && $('scene')){ refreshHud(); return; }
-  clearTimers(); LOCAL.stepKey=key;
-  var html='<div class="wrap play">'+TAPE+'<div class="pgrid"><div class="pside">'+hudHtml(obj)+'<div id="clues">'+clueBarHtml(r)+'</div>';
-  if(multi) html+=(t.solo?'':'<div class="ju" style="font-size:13px;margin:8px 0 -2px">🤝 빠진 친구의 물건도 내가 맡았어요</div>')+'<div class="tabs">'+mine.map(function(o){ var d=(t.prog[pkey(o,r)]||{}).done; return '<button class="alt '+(o===obj?'sel ':'')+(d?'fin':'')+'" data-o="'+o+'">'+OBJ[o].emoji+' '+OBJ[o].name+(d?'<i class="ck">✓</i>':'')+'</button>'; }).join('')+'</div>';
-  html += '</div><div class="pmain">'+(p.done ? (t.solo?soloDoneHtml(obj):(needMemo(obj)||!pending.length)?waitHtml(obj,r):soloDoneHtml(obj)) : sceneHtml(obj,r,p.step));
-  html+='</div></div><div class="center" style="margin-top:14px"><a href="#" class="resetlink" id="bResetMe">↩ 잘못 들어왔어요 · 이 태블릿 처음으로</a></div></div>';
-  $app.innerHTML=html; $('bResetMe').onclick=function(e){ e.preventDefault(); askReset(false); };
-  qa('.tabs button').forEach(function(b){ b.onclick=function(){ LOCAL.tab=b.dataset.o; LOCAL.manualTab=true; LOCAL.stepKey=null; viewPlay(); }; });
-  bindChat(); var sc=SCN[obj][r];
-  if(sc.claw && !p.done) claw('hover'); else claw();
-  clawLevel(t.gauge[obj]);
-  if(p.done){ if(!t.solo) bindMemo(obj,r); if($('bNextObj')) $('bNextObj').onclick=function(){ LOCAL.tab=pending[0]; LOCAL.manualTab=false; LOCAL.stepKey=null; viewPlay(); }; }
-  else bindStep(obj,r,p.step);
-}
